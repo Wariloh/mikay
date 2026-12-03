@@ -76,7 +76,7 @@ function loadLocalState() {
     return {
       ...base,
       ...parsed,
-      decks: Array.isArray(parsed.decks) && parsed.decks.length ? parsed.decks : base.decks,
+      decks: Array.isArray(parsed.decks) ? parsed.decks : base.decks,
       dutyTasks: Array.isArray(parsed.dutyTasks) ? parsed.dutyTasks : base.dutyTasks,
       progress: {
         ...base.progress,
@@ -217,13 +217,13 @@ async function hydrateFromServer() {
     const remote = await res.json();
     if (remote.loveNote) state.loveNote = remote.loveNote;
     if (typeof remote.examDate === "string" && remote.examDate) state.examDate = remote.examDate;
-    if (Array.isArray(remote.decks) && remote.decks.length) {
-      state.decks = remote.decks;
-      if (!activeDeckId || !state.decks.some((d) => d.id === activeDeckId)) {
-        activeDeckId = state.decks[0].id;
-      }
+    if (Array.isArray(remote.decks)) {
+     state.decks = remote.decks;
+     if (!activeDeckId || !state.decks.some((d) => d.id === activeDeckId)) {
+     activeDeckId = state.decks[0]?.id || null;
     }
-    if (Array.isArray(remote.dutyTasks) && remote.dutyTasks.length) {
+    }
+    if (Array.isArray(remote.dutyTasks)) {
       state.dutyTasks = remote.dutyTasks;
     }
     if (remote.progress && typeof remote.progress === "object") {
@@ -267,7 +267,18 @@ function closeSidebar() {
   document.getElementById("sidebar")?.classList.remove("open");
   document.getElementById("sidebarBackdrop")?.classList.remove("open");
 }
+function closeSidebar() {
+  document.getElementById("sidebar")?.classList.remove("open");
+  document.getElementById("sidebarBackdrop")?.classList.remove("open");
+}
 
+function openCreateDeckPanel() {
+  const panel = document.getElementById("createDeckPanel");
+  if (!panel) return;
+  panel.classList.add("open");
+  panel.scrollIntoView({ behavior: "smooth" });
+  document.getElementById("deckNameInput")?.focus();
+}
 // Reviewer Parsing (.txt, .md, .csv or pasted text)
 function parseReviewerNotes(rawText) {
   const lines = String(rawText || "")
@@ -356,11 +367,62 @@ function renderRecentDecks() {
   });
 
   document.getElementById("tileCreateDeckBtn")?.addEventListener("click", () => {
-    document.getElementById("createDeckPanel")?.scrollIntoView({ behavior: "smooth" });
-    document.getElementById("deckNameInput")?.focus();
+  openCreateDeckPanel();
+});
+}
+  function deleteDeckById(deckId) {
+  if (!deckId) return;
+  const target = state.decks.find((d) => d.id === deckId);
+  if (!target) return;
+
+  const confirmed = confirm(`Delete deck "${target.title}"?`);
+  if (!confirmed) return;
+
+  state.decks = state.decks.filter((d) => d.id !== deckId);
+
+  if (activeDeckId === deckId) {
+    activeDeckId = state.decks[0]?.id || null;
+    cardIndex = 0;
+    isCardFlipped = false;
+  }
+
+  saveLocalState();
+  renderAll();
+  enqueueEvent("DECK_DELETED", {
+    deckId,
+    decks: state.decks
   });
 }
 
+function deleteCurrentCard(deckId, targetCardId) {
+  const deck = state.decks.find((d) => d.id === deckId);
+  if (!deck || !Array.isArray(deck.cards)) return;
+
+  const idx = deck.cards.findIndex((c) => c.id === targetCardId);
+  if (idx === -1) return;
+
+  const confirmed = confirm("Delete this flashcard?");
+  if (!confirmed) return;
+
+  deck.cards.splice(idx, 1);
+  delete state.progress.cards[targetCardId];
+
+  if (cardIndex >= deck.cards.length) {
+    cardIndex = Math.max(0, deck.cards.length - 1);
+  }
+  isCardFlipped = false;
+
+  saveLocalState();
+  renderRecentDecks();
+  renderStudyTab();
+  updateSyncUI();
+
+  enqueueEvent("CARD_DELETED", {
+    deckId: deck.id,
+    cardId: targetCardId,
+    decks: state.decks
+  });
+}
 function renderStudyTab() {
   const listEl = document.getElementById("deckListContainer");
   const titleEl = document.getElementById("activeDeckTitle");
@@ -403,7 +465,10 @@ function renderStudyTab() {
   titleEl.textContent = deck.title;
   badgeEl.textContent = `${getDeckMasteryPercent(deck)}% mastered`;
 
-  stageEl.innerHTML = `
+stageEl.innerHTML = `
+    <div class="action-row" style="justify-content: flex-end; margin-bottom: 10px;">
+      <button type="button" id="deleteDeckBtn" class="mini-btn">Delete Deck</button>
+    </div>
     <div id="flashcardBox" class="flashcard-box" role="button" tabindex="0" aria-label="Flip flashcard">
       <div class="card-side-label">${isCardFlipped ? "Answer" : "Question"} (${cardIndex + 1} of ${deck.cards.length}) • Tap to flip</div>
       <p class="card-main-text">${escapeHtml(isCardFlipped ? card.back : card.front)}</p>
@@ -412,6 +477,7 @@ function renderStudyTab() {
       <button type="button" id="flipCardBtn" class="secondary-btn">Flip Card</button>
       <button type="button" id="markGotItBtn" class="primary-btn">Got It ✓</button>
       <button type="button" id="markReviewBtn" class="secondary-btn">Review Again ↻</button>
+      <button type="button" id="deleteCardBtn" class="mini-btn">Delete Card</button>
     </div>
   `;
 
@@ -428,7 +494,12 @@ function renderStudyTab() {
     }
   });
   document.getElementById("flipCardBtn")?.addEventListener("click", toggleFlip);
-
+  document.getElementById("deleteDeckBtn")?.addEventListener("click", () => {
+    deleteDeckById(deck.id);
+  });
+  document.getElementById("deleteCardBtn")?.addEventListener("click", () => {
+    deleteCurrentCard(deck.id, card.id);
+  });
   const recordAnswer = (isCorrect) => {
     const dateKey = todayDateKey();
     const timestamp = new Date().toISOString();
@@ -531,15 +602,17 @@ function renderRleTasks() {
       target.done = chk.checked;
       saveLocalState();
       renderRleTasks();
+      renderHubRlePreview();
       enqueueEvent("RLE_UPDATE", { dutyTasks: state.dutyTasks });
     });
   });
 
-  list.querySelectorAll("[data-delete-task]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    list.querySelectorAll("[data-delete-task]").forEach((btn) => {
+      btn.addEventListener("click", () => {
       state.dutyTasks = state.dutyTasks.filter((t) => t.id !== btn.dataset.deleteTask);
       saveLocalState();
       renderRleTasks();
+      renderHubRlePreview();
       enqueueEvent("RLE_UPDATE", { dutyTasks: state.dutyTasks });
     });
   });
@@ -562,7 +635,44 @@ function setupRleForm() {
     enqueueEvent("RLE_UPDATE", { dutyTasks: state.dutyTasks });
   });
 }
+function renderHubRlePreview() {
+  const container = document.getElementById("hubRlePreview");
+  if (!container) return;
 
+  if (!Array.isArray(state.dutyTasks) || state.dutyTasks.length === 0) {
+    container.innerHTML = `<p class="muted-text">No RLE tasks yet! All clear for now 🌸🩺</p>`;
+    return;
+  }
+
+  container.innerHTML = `
+    <ul class="checklist-list">
+      ${state.dutyTasks
+        .map(
+          (task) => `
+          <li class="checklist-item">
+            <label class="checklist-label">
+              <input type="checkbox" data-hub-toggle-task="${escapeHtml(task.id)}" ${task.done ? "checked" : ""} />
+              <span class="${task.done ? "done-text" : ""}">${escapeHtml(task.text)}</span>
+            </label>
+          </li>
+        `
+        )
+        .join("")}
+    </ul>
+  `;
+
+  container.querySelectorAll("[data-hub-toggle-task]").forEach((chk) => {
+    chk.addEventListener("change", () => {
+      const target = state.dutyTasks.find((t) => t.id === chk.dataset.hubToggleTask);
+      if (!target) return;
+      target.done = chk.checked;
+      saveLocalState();
+      renderRleTasks();
+      renderHubRlePreview();
+      enqueueEvent("RLE_UPDATE", { dutyTasks: state.dutyTasks });
+    });
+  });
+}
 // Pomodoro Timer
 function formatSeconds(sec) {
   const safe = Math.max(0, sec);
@@ -728,13 +838,16 @@ fileInput?.addEventListener("change", async () => {
 
   try {
     const text = await extractFileText(file);
-    const cards = buildFlashcardsFromText(text);
+    const cards = parseReviewerNotes(text);
     if (textInput) {
       textInput.value = textInput.value.trim() ? `${textInput.value}\n\n${text}` : text;
     }
     const nameInput = document.getElementById("deckNameInput");
     if (nameInput && !nameInput.value.trim()) {
       nameInput.value = file.name.replace(/\.(docx|pdf|txt|md|csv)$/i, "");
+    }
+    if (!cards.length) {
+      console.warn("Uploaded text did not match Question | Answer or Term: Definition lines yet.");
     }
   } catch (err) {
     alert(err.message || "Could not read file");
@@ -802,26 +915,28 @@ function renderAll() {
   renderRecentDecks();
   renderStudyTab();
   renderRleTasks();
+  renderHubRlePreview()
   updateTimerDisplay();
   updateSyncUI();
 }
 
 // Event Listeners & Init
-document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
-
+  document.getElementById("hubGoRleBtn")?.addEventListener("click", () => {
+  switchView("rle"); // replace "rle" if your RLE nav item uses a different data-view name
+  });
   document.querySelectorAll("[data-jump-view]").forEach((card) => {
     card.addEventListener("click", () => {
       const targetView = card.dataset.jumpView;
       const focusKey = card.dataset.focus;
       switchView(targetView);
 
-      if (focusKey === "create") {
-        switchView("hub");
-        document.getElementById("createDeckPanel")?.scrollIntoView({ behavior: "smooth" });
-        document.getElementById("deckNameInput")?.focus();
+    if (focusKey === "create") {
+      switchView("hub");
+      openCreateDeckPanel();
       } else if (focusKey === "iv") {
         document.getElementById("ivCalcCard")?.scrollIntoView({ behavior: "smooth" });
       } else if (focusKey === "labs") {
@@ -833,18 +948,17 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   });
+  
 
-  document.getElementById("heroCreateBtn")?.addEventListener("click", () => {
-    switchView("hub");
-    document.getElementById("createDeckPanel")?.scrollIntoView({ behavior: "smooth" });
-    document.getElementById("deckNameInput")?.focus();
-  });
+document.getElementById("heroCreateBtn")?.addEventListener("click", () => {
+  switchView("hub");
+  openCreateDeckPanel();
+});
 
-  document.getElementById("viewAllDecksBtn")?.addEventListener("click", () => switchView("decks"));
-  document.getElementById("backToCreateBtn")?.addEventListener("click", () => {
-    switchView("hub");
-    document.getElementById("createDeckPanel")?.scrollIntoView({ behavior: "smooth" });
-  });
+document.getElementById("backToCreateBtn")?.addEventListener("click", () => {
+  switchView("hub");
+  openCreateDeckPanel();
+});
 
   document.getElementById("menuToggleBtn")?.addEventListener("click", openSidebar);
   document.getElementById("closeSidebarBtn")?.addEventListener("click", closeSidebar);
@@ -857,7 +971,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   window.addEventListener("offline", updateSyncUI);
 
-  setupDeckCreation();
+setupDeckCreation();
   setupIvCalculator();
   setupRleForm();
   setupPomodoro();
@@ -870,12 +984,14 @@ document.addEventListener("DOMContentLoaded", () => {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     });
   }
-  async function extractPdfText(file) {
+});
+
+async function extractPdfText(file) {
   if (!window.pdfjsLib) {
-    throw new Error('PDF reader is not loaded yet.');
+    throw new Error("PDF reader is not loaded yet.");
   }
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
   const arrayBuffer = await file.arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
@@ -885,40 +1001,39 @@ document.addEventListener("DOMContentLoaded", () => {
     const page = await pdf.getPage(pageNum);
     const content = await page.getTextContent();
     const pageText = content.items
-      .map((item) => ('str' in item ? item.str : ''))
-      .join(' ')
-      .replace(/\s+/g, ' ')
+      .map((item) => ("str" in item ? item.str : ""))
+      .join(" ")
+      .replace(/\s+/g, " ")
       .trim();
     if (pageText) pages.push(pageText);
   }
 
-  return pages.join('\n\n');
+  return pages.join("\n\n");
 }
 
 async function extractFileText(file) {
-  const fileName = (file.name || '').toLowerCase();
+  const fileName = (file.name || "").toLowerCase();
 
-  if (fileName.endsWith('.docx')) {
+  if (fileName.endsWith(".docx")) {
     if (!window.mammoth) {
-      throw new Error('Word (.docx) reader is not loaded yet.');
+      throw new Error("Word (.docx) reader is not loaded yet.");
     }
     const buffer = await file.arrayBuffer();
     const result = await window.mammoth.extractRawText({ arrayBuffer: buffer });
-    return result.value || '';
+    return result.value || "";
   }
 
-  if (fileName.endsWith('.pdf')) {
+  if (fileName.endsWith(".pdf")) {
     const pdfText = await extractPdfText(file);
     if (!pdfText.trim()) {
-      throw new Error('No readable text found in this PDF (it may be a scanned image).');
+      throw new Error("No readable text found in this PDF (it may be a scanned image).");
     }
     return pdfText;
   }
 
-  if (fileName.endsWith('.txt') || file.type === 'text/plain' || !fileName.includes('.')) {
+  if (fileName.endsWith(".txt") || file.type === "text/plain" || !fileName.includes(".")) {
     return await file.text();
   }
 
-  throw new Error('Unsupported file type. Please upload a .pdf, .docx, or .txt file.');
+  throw new Error("Unsupported file type. Please upload a .pdf, .docx, or .txt file.");
 }
-});
