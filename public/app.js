@@ -722,18 +722,25 @@ function setupDeckCreation() {
   const fileInput = document.getElementById("reviewerFileInput");
   const textInput = document.getElementById("reviewerTextInput");
 
-  fileInput?.addEventListener("change", async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-    const text = await file.text();
+fileInput?.addEventListener("change", async () => {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+
+  try {
+    const text = await extractFileText(file);
+    const cards = buildFlashcardsFromText(text);
     if (textInput) {
-      textInput.value = textInput.value.trim() ? `${textInput.value.trim()}\n${text}` : text;
+      textInput.value = textInput.value.trim() ? `${textInput.value}\n\n${text}` : text;
     }
     const nameInput = document.getElementById("deckNameInput");
     if (nameInput && !nameInput.value.trim()) {
-      nameInput.value = file.name.replace(/\.(txt|md|csv)$/i, "");
+      nameInput.value = file.name.replace(/\.(docx|pdf|txt|md|csv)$/i, "");
     }
-  });
+  } catch (err) {
+    alert(err.message || "Could not read file");
+  }
+});
+ 
 
   document.getElementById("createDeckForm")?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -863,4 +870,55 @@ document.addEventListener("DOMContentLoaded", () => {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     });
   }
+  async function extractPdfText(file) {
+  if (!window.pdfjsLib) {
+    throw new Error('PDF reader is not loaded yet.');
+  }
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const pages = [];
+
+  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum += 1) {
+    const page = await pdf.getPage(pageNum);
+    const content = await page.getTextContent();
+    const pageText = content.items
+      .map((item) => ('str' in item ? item.str : ''))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (pageText) pages.push(pageText);
+  }
+
+  return pages.join('\n\n');
+}
+
+async function extractFileText(file) {
+  const fileName = (file.name || '').toLowerCase();
+
+  if (fileName.endsWith('.docx')) {
+    if (!window.mammoth) {
+      throw new Error('Word (.docx) reader is not loaded yet.');
+    }
+    const buffer = await file.arrayBuffer();
+    const result = await window.mammoth.extractRawText({ arrayBuffer: buffer });
+    return result.value || '';
+  }
+
+  if (fileName.endsWith('.pdf')) {
+    const pdfText = await extractPdfText(file);
+    if (!pdfText.trim()) {
+      throw new Error('No readable text found in this PDF (it may be a scanned image).');
+    }
+    return pdfText;
+  }
+
+  if (fileName.endsWith('.txt') || file.type === 'text/plain' || !fileName.includes('.')) {
+    return await file.text();
+  }
+
+  throw new Error('Unsupported file type. Please upload a .pdf, .docx, or .txt file.');
+}
 });

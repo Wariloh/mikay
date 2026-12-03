@@ -89,15 +89,21 @@ async function readState() {
     return normalizeState(defaultState);
   }
 }
+function sanitizeForPgJson(jsonStr) {
+  return jsonStr
+    .replace(/\\u0000/g, '')
+    .replace(/\\u[dD][89a-fA-F][0-9a-fA-F]{2}/g, '');
+}
 
 async function writeState(data) {
+
   const clean = normalizeState(data);
   if (pool) {
     await pool.query(
       `INSERT INTO mikay_hub_state (id, payload, updated_at)
        VALUES ('main', $1::jsonb, NOW())
        ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
-      [JSON.stringify(clean)]
+      [sanitizeForPgJson(JSON.stringify(clean))]
     );
     return;
   }
