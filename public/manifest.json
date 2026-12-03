@@ -1,0 +1,11 @@
+{
+  "name": "MIKAY STUDY HUB",
+  "short_name": "Mikay Hub",
+  "description": "Offline-first 3rd Year BSN Study Hub with Admin Progress Sync",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fffaf7",
+  "theme_color": "#c92a42",
+  "icons": []
+}

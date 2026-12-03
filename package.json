@@ -1,0 +1,13 @@
+{
+  "name": "mikay-study-hub",
+  "version": "1.0.0",
+  "description": "Offline-first 3rd Year BSN Study Hub with Admin Progress Sync",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2"
+  }
+}

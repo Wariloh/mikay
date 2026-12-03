@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#101522" />
+  <title>MIKAY STUDY HUB</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="mobile-topbar">
+    <button type="button" id="menuToggleBtn" class="icon-btn" aria-label="Toggle navigation menu">☰</button>
+    <div class="mobile-brand">
+      <span class="brand-badge">M</span>
+      <span class="brand-title">MIKAY STUDY HUB</span>
+    </div>
+    <span id="mobileSyncBadge" class="status-pill online">Online</span>
+  </div>
+
+  <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+  <div class="app-shell">
+    <!-- LEFT SIDEBAR -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-top">
+        <div class="brand-row">
+          <div class="brand-logo">M</div>
+          <div>
+            <div class="brand-name">MIKAY STUDY HUB</div>
+            <div id="streakSubtitle" class="brand-sub">Streak: 0 days • Next Exam: Not set</div>
+          </div>
+        </div>
+        <button type="button" id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close menu">✕</button>
+      </div>
+
+      <nav class="nav-list">
+        <button type="button" class="nav-item active" data-view="hub">
+          <span class="nav-icon">✦</span>
+          <span>Study Hub</span>
+        </button>
+        <button type="button" class="nav-item" data-view="decks">
+          <span class="nav-icon">🃏</span>
+          <span>Flashcards & Decks</span>
+        </button>
+        <button type="button" class="nav-item" data-view="clinical">
+          <span class="nav-icon">🩺</span>
+          <span>IV Drip & Lab / ABG</span>
+        </button>
+        <button type="button" class="nav-item" data-view="rle">
+          <span class="nav-icon">⏱</span>
+          <span>RLE Checklist & Timer</span>
+        </button>
+        <button type="button" class="nav-item" data-view="admin">
+          <span class="nav-icon">🔒</span>
+          <span>Admin</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-note-card">
+        <div class="note-label">Daily Note</div>
+        <p id="sidebarLoveNote" class="note-text">"Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!"</p>
+        <div class="sync-footer">
+          <span id="syncStatusPill" class="status-pill online">Online • Synced</span>
+          <button type="button" id="syncNowBtn" class="mini-btn">Sync</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+      <!-- HERO BANNER -->
+      <section class="hero-banner">
+        <div class="hero-left">
+          <div class="hero-art" aria-hidden="true">📘</div>
+          <div>
+            <h1 class="hero-title">Ace your exams in less time</h1>
+            <p class="hero-sub">Turn your reviewers into flashcards, calculate IV drips, and track RLE shifts offline.</p>
+          </div>
+        </div>
+        <button type="button" id="heroCreateBtn" class="hero-cta">+ Create new</button>
+      </section>
+
+      <!-- VIEW 1: STUDY HUB (Quick Tools + Recent Study Sets + Deck Creator) -->
+      <div id="view-hub" class="view-section active">
+        <section class="section-block">
+          <div class="section-head">
+            <h2>Quick tools</h2>
+          </div>
+
+          <div class="quick-tools-grid">
+            <button type="button" class="tool-card tool-blue" data-jump-view="decks" data-focus="study">
+              <div class="tool-copy">
+                <div class="tool-title">Flashcard</div>
+                <div class="tool-desc">Flip to memorize</div>
+              </div>
+              <div class="tool-glyph" aria-hidden="true">🃏</div>
+            </button>
+
+            <button type="button" class="tool-card tool-purple" data-jump-view="decks" data-focus="create">
+              <div class="tool-copy">
+                <div class="tool-title">Reviewer deck</div>
+                <div class="tool-desc">Upload .txt/.md/.csv</div>
+              </div>
+              <div class="tool-glyph" aria-hidden="true">📝</div>
+            </button>
+
+            <button type="button" class="tool-card tool-cyan" data-jump-view="clinical" data-focus="iv">
+              <div class="tool-copy">
+                <div class="tool-title">IV drip calc</div>
+                <div class="tool-desc">Fast gtts/min &amp; mL/hr</div>
+              </div>
+              <div class="tool-glyph" aria-hidden="true">💧</div>
+            </button>
+
+            <button type="button" class="tool-card tool-amber" data-jump-view="rle" data-focus="timer">
+              <div class="tool-copy">
+                <div class="tool-title">Pomodoro</div>
+                <div class="tool-desc">Focused study blocks</div>
+              </div>
+              <div class="tool-glyph" aria-hidden="true">⏳</div>
+            </button>
+
+            <button type="button" class="tool-card tool-coral" data-jump-view="rle" data-focus="checklist">
+              <div class="tool-copy">
+                <div class="tool-title">RLE checklist</div>
+                <div class="tool-desc">Duty tasks &amp; prep</div>
+              </div>
+              <div class="tool-glyph" aria-hidden="true">✅</div>
+            </button>
+
+            <button type="button" class="tool-card tool-indigo" data-jump-view="clinical" data-focus="labs">
+              <div class="tool-copy">
+                <div class="tool-title">Lab &amp; ABG</div>
+                <div class="tool-desc">Normal values cheat sheet</div>
+              </div>
+              <div class="tool-glyph" aria-hidden="true">🧪</div>
+            </button>
+          </div>
+        </section>
+
+        <section class="section-block">
+          <div class="section-head">
+            <h2>Recent study sets</h2>
+            <button type="button" id="viewAllDecksBtn" class="link-btn">View all</button>
+          </div>
+
+          <div id="recentDecksGrid" class="recent-decks-grid"></div>
+        </section>
+
+        <section id="createDeckPanel" class="dark-card">
+          <h2>Create Flashcards for an Exam or Quiz</h2>
+          <p class="muted-text">Upload a <code>.txt</code>, <code>.md</code>, or <code>.csv</code> file—or paste notes below—to build a deck.</p>
+
+          <form id="createDeckForm" class="stack-form">
+            <div class="grid-2">
+              <label class="field">
+                <span>Exam / Quiz Name</span>
+                <input type="text" id="deckNameInput" placeholder="e.g., Med-Surg Quiz 2: Electrolytes" required />
+              </label>
+              <label class="field">
+                <span>Exam / Quiz Date</span>
+                <input type="date" id="deckDateInput" />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Upload Reviewer File (.txt, .md, .csv)</span>
+              <input type="file" id="reviewerFileInput" accept=".txt,.md,.csv" />
+            </label>
+
+            <label class="field">
+              <span>Paste Notes (Use <code>Question | Answer</code> or <code>Term: Definition</code>)</span>
+              <textarea
+                id="reviewerTextInput"
+                rows="5"
+                placeholder="Normal serum potassium | 3.5 - 5.0 mEq/L&#10;Kussmaul respirations: Deep, rapid breathing often seen in DKA&#10;Antidote for heparin | Protamine sulfate"
+              ></textarea>
+            </label>
+
+            <div class="action-row">
+              <button type="submit" class="primary-btn">Save Study Deck</button>
+              <button type="button" id="loadSampleDeckBtn" class="secondary-btn">Load Sample Nursing Deck</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <!-- VIEW 2: FLASHCARDS & DECK STUDY LOOP -->
+      <div id="view-decks" class="view-section">
+        <div class="grid-2-wide">
+          <section class="dark-card">
+            <div class="row-between">
+              <h2>Your Decks</h2>
+              <button type="button" id="backToCreateBtn" class="mini-btn">+ New Deck</button>
+            </div>
+            <div id="deckListContainer" class="deck-list"></div>
+          </section>
+
+          <section class="dark-card">
+            <div class="row-between">
+              <h2 id="activeDeckTitle">Select a Deck to Study</h2>
+              <span id="deckMasteryBadge" class="pill-tag">0% mastered</span>
+            </div>
+
+            <div id="studyStage" class="study-stage">
+              <p class="muted-text">Choose a deck on the left or create a new one from your reviewer notes.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- VIEW 3: IV DRIP CALCULATOR & LAB / ABG CHEAT SHEETS -->
+      <div id="view-clinical" class="view-section">
+        <div class="grid-2">
+          <section id="ivCalcCard" class="dark-card">
+            <h2>IV Drip Rate Calculator</h2>
+            <p class="muted-text">Calculate drops per minute (gtts/min) and hourly infusion rate (mL/hr).</p>
+
+            <div class="stack-form">
+              <label class="field">
+                <span>Total Volume (mL)</span>
+                <input type="number" id="ivVolume" min="1" step="any" placeholder="e.g., 1000" />
+              </label>
+
+              <div class="grid-2">
+                <label class="field">
+                  <span>Time (minutes)</span>
+                  <input type="number" id="ivMinutes" min="1" step="any" placeholder="e.g., 480" />
+                </label>
+                <label class="field">
+                  <span>Drop Factor (gtts/mL)</span>
+                  <select id="ivDropFactor">
+                    <option value="10">10 gtts/mL (Macro)</option>
+                    <option value="15">15 gtts/mL (Macro)</option>
+                    <option value="20" selected>20 gtts/mL (Macro)</option>
+                    <option value="60">60 gtts/mL (Micro)</option>
+                  </select>
+                </label>
+              </div>
+
+              <button type="button" id="calcIvBtn" class="primary-btn">Calculate Drip Rate</button>
+
+              <div id="ivResultBox" class="result-box">
+                <div class="result-main"><strong>--</strong> gtts/min • <strong>--</strong> mL/hr</div>
+                <div class="result-sub">Enter volume and time to compute flow rate.</div>
+              </div>
+            </div>
+          </section>
+
+          <section id="labsCheatCard" class="dark-card">
+            <h2>Normal Lab Values &amp; ABG Quick Reference</h2>
+            <div class="cheat-group">
+              <h3>Key Electrolytes &amp; Labs</h3>
+              <ul class="cheat-list">
+                <li><strong>Sodium (Na+):</strong> 135 – 145 mEq/L</li>
+                <li><strong>Potassium (K+):</strong> 3.5 – 5.0 mEq/L</li>
+                <li><strong>Calcium (Ca2+):</strong> 8.5 – 10.5 mg/dL</li>
+                <li><strong>Magnesium (Mg2+):</strong> 1.5 – 2.5 mEq/L</li>
+                <li><strong>Hemoglobin:</strong> F 12–16 g/dL | M 14–18 g/dL</li>
+                <li><strong>Platelets:</strong> 150,000 – 400,000 /µL</li>
+              </ul>
+            </div>
+
+            <div class="cheat-group">
+              <h3>Arterial Blood Gas (ABG)</h3>
+              <ul class="cheat-list">
+                <li><strong>pH:</strong> 7.35 – 7.45 (&lt;7.35 Acidosis, &gt;7.45 Alkalosis)</li>
+                <li><strong>PaCO2 (Respiratory):</strong> 35 – 45 mmHg</li>
+                <li><strong>HCO3- (Metabolic):</strong> 22 – 26 mEq/L</li>
+                <li><strong>PaO2:</strong> 80 – 100 mmHg | <strong>SpO2:</strong> 95 – 100%</li>
+              </ul>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- VIEW 4: RLE CHECKLIST & POMODORO TIMER -->
+      <div id="view-rle" class="view-section">
+        <div class="grid-2">
+          <section id="rleChecklistCard" class="dark-card">
+            <h2>RLE Duty Checklist</h2>
+            <p class="muted-text">Stay organized before and during clinical duty shifts.</p>
+
+            <form id="rleTaskForm" class="inline-form">
+              <input type="text" id="rleTaskInput" placeholder="Add shift task (e.g., Pack stethoscope &amp; penlight)" required />
+              <button type="submit" class="primary-btn">Add</button>
+            </form>
+
+            <ul id="rleTaskList" class="checklist"></ul>
+          </section>
+
+          <section id="pomodoroCard" class="dark-card">
+            <h2>Pomodoro Focus Timer</h2>
+            <p class="muted-text">Focused study sprint followed by a short break.</p>
+
+            <div class="mode-switch">
+              <button type="button" class="mode-btn active" data-minutes="25" data-label="Focus">Focus (25m)</button>
+              <button type="button" class="mode-btn" data-minutes="5" data-label="Short Break">Break (5m)</button>
+              <button type="button" class="mode-btn" data-minutes="15" data-label="Long Break">Long (15m)</button>
+            </div>
+
+            <div class="timer-display-wrap">
+              <div id="timerModeLabel" class="timer-mode">Focus</div>
+              <div id="timerReadout" class="timer-readout">25:00</div>
+            </div>
+
+            <div class="action-row centered">
+              <button type="button" id="timerStartPauseBtn" class="primary-btn">Start</button>
+              <button type="button" id="timerResetBtn" class="secondary-btn">Reset</button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- VIEW 5: ADMIN DASHBOARD (PIN 1121) -->
+      <div id="view-admin" class="view-section">
+        <section class="dark-card">
+          <h2>Admin Progress &amp; Note Control</h2>
+          <p class="muted-text">Enter Admin PIN to inspect synced study activity and update Mikay's daily note.</p>
+
+          <div id="adminLockBox" class="inline-form">
+            <input type="password" id="adminPinInput" inputmode="numeric" maxlength="8" placeholder="Enter PIN (1121)" />
+            <button type="button" id="unlockAdminBtn" class="primary-btn">Unlock</button>
+          </div>
+          <p id="adminErrorMsg" class="error-text" hidden></p>
+
+          <div id="adminDashboardPanel" hidden>
+            <div class="stats-grid">
+              <div class="stat-box">
+                <div class="stat-label">Total Reviews</div>
+                <div id="adminTotalReviews" class="stat-value">0</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">Streak Days</div>
+                <div id="adminStreakDays" class="stat-value">0</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">Decks Synced</div>
+                <div id="adminDeckCount" class="stat-value">0</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">Last Sync</div>
+                <div id="adminLastSync" class="stat-value small-val">--</div>
+              </div>
+            </div>
+
+            <form id="updateNoteForm" class="stack-form top-gap">
+              <label class="field">
+                <span>Update Mikay's Daily Note</span>
+                <input type="text" id="adminNoteInput" required />
+              </label>
+              <div class="action-row">
+                <button type="submit" class="primary-btn">Save Note</button>
+                <button type="button" id="refreshAdminBtn" class="secondary-btn">Refresh Stats</button>
+              </div>
+            </form>
+
+            <h3 class="top-gap">Recent Synced Activity</h3>
+            <ul id="adminActivityList" class="activity-list"></ul>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
