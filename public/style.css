@@ -311,7 +311,7 @@ body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .assistive-bell-popover {
   background: #a8d4ff;
   color: #0b1322;
   font-weight: 700;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
@@ -538,6 +538,11 @@ textarea {
   color: var(--text);
   font-family: inherit;
   font-size: 1rem;
+}
+
+input[type="file"] {
+  padding: 8px 10px;
+  font-size: 0.9rem;
 }
 
 textarea {
@@ -1278,11 +1283,16 @@ button {
 
   .hero-banner {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     padding: 16px;
   }
 
-  .hero-cta {
+  .hero-banner .action-row {
+    width: 100%;
+  }
+
+  .hero-cta,
+  .hero-banner .secondary-btn {
     width: 100%;
   }
 

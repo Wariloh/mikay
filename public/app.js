@@ -109,7 +109,6 @@ function normalizeNotes(rawNotes, localNotes = []) {
       let content =
         typeof n.content === "string" ? n.content : buildContentFromLegacy(n);
 
-      // Preserve local non-empty content if remote returned empty content or is actively being edited
       if (
         localMatch &&
         typeof localMatch.content === "string" &&
@@ -303,6 +302,21 @@ function getRecentUploads() {
   }
 }
 
+function recordRecentUpload(name, kind) {
+  try {
+    const current = getRecentUploads();
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const next = [
+      { name: String(name || "Reviewer"), kind: String(kind || "Deck"), at: nowLabel },
+      ...current
+    ].slice(0, 10);
+    localStorage.setItem(RECENT_UPLOADS_KEY, JSON.stringify(next));
+    renderAssistiveBellContent();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function updateSyncUI() {
   const online = navigator.onLine;
   const pending = syncQueue.length;
@@ -331,7 +345,6 @@ function updateSyncUI() {
 }
 
 function enqueueEvent(type, payload) {
-  // Collapse consecutive NOTES_UPDATE events so rapid edits don't flood the queue
   if (type === "NOTES_UPDATE") {
     syncQueue = syncQueue.filter((item) => item.type !== "NOTES_UPDATE");
   }
@@ -470,7 +483,9 @@ function switchView(viewName) {
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === viewName);
   });
-  if (viewName === "quiz") {
+  if (viewName === "decks") {
+    renderStudyTab();
+  } else if (viewName === "quiz") {
     renderQuickQuiz();
   } else if (viewName === "notes") {
     editingNoteId = null;
@@ -585,6 +600,282 @@ function deleteCurrentCard(deckId, targetCardId) {
     deckId: deck.id,
     cardId: targetCardId,
     decks: state.decks
+  });
+}
+
+// PDF, Word (.docx), and TXT Extraction + AI Flashcard Creator (Inside Flashcards & Decks)
+async function extractPdfText(file) {
+  const pdfjsLib = window.pdfjsLib;
+  if (!pdfjsLib) {
+    throw new Error("PDF reader failed to load. Try refreshing or pasting your text.");
+  }
+  if (pdfjsLib.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  }
+
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const pages = [];
+
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    const strings = content.items
+      .map((item) => ("str" in item ? item.str : ""))
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (strings) pages.push(strings);
+  }
+
+  return pages.join("\n\n");
+}
+
+async function extractDocxText(file) {
+  const mammothLib = window.mammoth;
+  if (!mammothLib || typeof mammothLib.extractRawText !== "function") {
+    throw new Error("Word reader failed to load. Try refreshing or pasting your text.");
+  }
+  const arrayBuffer = await file.arrayBuffer();
+  const result = await mammothLib.extractRawText({ arrayBuffer });
+  return String(result?.value || "").trim();
+}
+
+async function extractTxtText(file) {
+  return String(await file.text()).trim();
+}
+
+async function extractReviewerFileText(file) {
+  const lowerName = String(file.name || "").toLowerCase();
+  const mime = String(file.type || "").toLowerCase();
+
+  if (lowerName.endsWith(".pdf") || mime === "application/pdf") {
+    return extractPdfText(file);
+  }
+  if (
+    lowerName.endsWith(".docx") ||
+    mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  ) {
+    return extractDocxText(file);
+  }
+  if (lowerName.endsWith(".txt") || mime.startsWith("text/")) {
+    return extractTxtText(file);
+  }
+  throw new Error("Unsupported file type. Please choose a .pdf, .docx, or .txt file.");
+}
+
+function buildFallbackFlashcards(rawText, limit) {
+  const cleaned = String(rawText || "")
+    .replace(/\r\n/g, "\n")
+    .split(/\n+/)
+    .map((line) => line.replace(/^\s*[-•*]\s*/, "").trim())
+    .filter((line) => line.length >= 12);
+
+  const pairs = [];
+  for (const line of cleaned) {
+    if (pairs.length >= limit) break;
+    const colonIdx = line.indexOf(":");
+    if (colonIdx > 2 && colonIdx < 80) {
+      const front = line.slice(0, colonIdx).trim();
+      const back = line.slice(colonIdx + 1).trim();
+      if (front && back) {
+        pairs.push({
+          id: `fc-${Date.now()}-${pairs.length}-${Math.random().toString(36).slice(2, 6)}`,
+          front,
+          back
+        });
+        continue;
+      }
+    }
+
+    const dashMatch = line.match(/^(.{3,70}?)\s+[–—-]\s+(.{6,})$/);
+    if (dashMatch) {
+      pairs.push({
+        id: `fc-${Date.now()}-${pairs.length}-${Math.random().toString(36).slice(2, 6)}`,
+        front: dashMatch[1].trim(),
+        back: dashMatch[2].trim()
+      });
+      continue;
+    }
+
+    const sentences = line
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 15);
+
+    for (const s of sentences) {
+      if (pairs.length >= limit) break;
+      const words = s.split(/\s+/);
+      const topic = words.slice(0, Math.min(6, words.length)).join(" ").replace(/[.,;:!?]+$/, "");
+      pairs.push({
+        id: `fc-${Date.now()}-${pairs.length}-${Math.random().toString(36).slice(2, 6)}`,
+        front: `Key concept: ${topic}?`,
+        back: s
+      });
+    }
+  }
+
+  return pairs.slice(0, limit);
+}
+
+async function generateFlashcardsFromText(text, limit) {
+  const trimmedText = String(text || "").slice(0, 20000).trim();
+  const safeLimit = Math.min(50, Math.max(5, Number(limit) || 20));
+
+  try {
+    const res = await fetch("/api/generate-cards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: trimmedText, limit: safeLimit })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.ok && Array.isArray(data.cards) && data.cards.length > 0) {
+        return {
+          cards: data.cards.slice(0, safeLimit),
+          source: "AI"
+        };
+      }
+    }
+  } catch {
+    // Fall back to local card generator below
+  }
+
+  return {
+    cards: buildFallbackFlashcards(trimmedText, safeLimit),
+    source: "Local Study Generator"
+  };
+}
+
+function setupDeckCreatorInDecksView() {
+  const form = document.getElementById("createAiDeckForm");
+  const fileInput = document.getElementById("reviewerFileInput");
+  const fileStatus = document.getElementById("reviewerFileStatus");
+  const textInput = document.getElementById("reviewerTextInput");
+  const titleInput = document.getElementById("newDeckTitleInput");
+  const limitInput = document.getElementById("newDeckLimitInput");
+  const generateBtn = document.getElementById("generateDeckBtn");
+  const clearBtn = document.getElementById("clearDeckCreatorBtn");
+  const feedbackEl = document.getElementById("deckCreatorFeedback");
+
+  if (!form) return;
+
+  let uploadedFileName = "";
+
+  fileInput?.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+
+    uploadedFileName = file.name;
+    if (fileStatus) fileStatus.textContent = `Reading "${file.name}"...`;
+    if (feedbackEl) feedbackEl.textContent = "";
+
+    try {
+      const extracted = await extractReviewerFileText(file);
+      if (!extracted) {
+        if (fileStatus) fileStatus.textContent = `No text found in "${file.name}". Try pasting text below.`;
+        return;
+      }
+      if (textInput) {
+        textInput.value = extracted;
+      }
+      if (titleInput && !titleInput.value.trim()) {
+        titleInput.value = file.name.replace(/\.(pdf|docx|txt)$/i, "");
+      }
+      if (fileStatus) {
+        fileStatus.textContent = `Loaded "${file.name}" (${extracted.length.toLocaleString()} characters).`;
+      }
+    } catch (err) {
+      if (fileStatus) {
+        fileStatus.textContent = err?.message || `Could not read "${file.name}".`;
+      }
+    }
+  });
+
+  clearBtn?.addEventListener("click", () => {
+    uploadedFileName = "";
+    if (fileInput) fileInput.value = "";
+    if (titleInput) titleInput.value = "";
+    if (textInput) textInput.value = "";
+    if (limitInput) limitInput.value = "20";
+    if (fileStatus) fileStatus.textContent = "Supports PDF, Word (.docx), and plain text (.txt).";
+    if (feedbackEl) feedbackEl.textContent = "";
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const reviewerText = String(textInput?.value || "").trim();
+    const limit = Math.min(50, Math.max(5, Number(limitInput?.value) || 20));
+    const customTitle = String(titleInput?.value || "").trim();
+
+    if (!reviewerText) {
+      if (feedbackEl) {
+        feedbackEl.textContent = "Please upload a .pdf, .docx, or .txt file or paste reviewer text first.";
+      }
+      textInput?.focus();
+      return;
+    }
+
+    if (generateBtn) {
+      generateBtn.disabled = true;
+      generateBtn.textContent = "Generating...";
+    }
+    if (feedbackEl) {
+      feedbackEl.textContent = "Generating flashcards...";
+    }
+
+    try {
+      const { cards, source } = await generateFlashcardsFromText(reviewerText, limit);
+      if (!cards.length) {
+        if (feedbackEl) {
+          feedbackEl.textContent = "Could not extract flashcards from that text. Try adding clearer sentences or bullet points.";
+        }
+        return;
+      }
+
+      const deckTitle =
+        customTitle ||
+        (uploadedFileName ? uploadedFileName.replace(/\.(pdf|docx|txt)$/i, "") : "") ||
+        `Study Deck (${new Date().toLocaleDateString()})`;
+
+      const newDeck = {
+        id: `deck-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: deckTitle,
+        examDate: state.examDate || "",
+        cards
+      };
+
+      state.decks.unshift(newDeck);
+      activeDeckId = newDeck.id;
+      cardIndex = 0;
+      isCardFlipped = false;
+      maxFlashcardsLimit = Math.max(10, Math.min(100, cards.length));
+
+      saveLocalState();
+      renderRecentDecks();
+      renderStudyTab();
+      updateSyncUI();
+
+      recordRecentUpload(
+        uploadedFileName ? `${uploadedFileName} → ${deckTitle}` : deckTitle,
+        `${source} (${cards.length} cards)`
+      );
+
+      enqueueEvent("DECK_CREATED", {
+        deck: newDeck,
+        examDate: state.examDate || ""
+      });
+
+      if (feedbackEl) {
+        feedbackEl.textContent = `Created "${deckTitle}" with ${cards.length} flashcards (${source}).`;
+      }
+    } finally {
+      if (generateBtn) {
+        generateBtn.disabled = false;
+        generateBtn.textContent = "Generate Flashcards with AI";
+      }
+    }
   });
 }
 
@@ -1219,8 +1510,8 @@ function setupIvCalculator() {
 
     if (!vol || vol <= 0 || !mins || mins <= 0) {
       box.innerHTML = `
-        <div class="result-main">Please enter valid positive numbers for volume and time.</div>
-        <div class="result-sub">Formula: (Volume in mL × Drop Factor) ÷ Time in minutes</div>
+        <div class="result-main"><strong>--</strong> gtts/min • <strong>--</strong> mL/hr</div>
+        <div class="result-sub">Please enter valid positive numbers for volume and time.</div>
       `;
       return;
     }
@@ -1975,7 +2266,17 @@ function initApp() {
   document.getElementById("closeSidebarBtn")?.addEventListener("click", closeSidebar);
   document.getElementById("sidebarBackdrop")?.addEventListener("click", closeSidebar);
 
-  document.getElementById("heroCreateBtn")?.addEventListener("click", () => {
+  document.getElementById("heroCreateFlashcardsBtn")?.addEventListener("click", () => {
+    if (!activeDeckId && state.decks[0]) activeDeckId = state.decks[0].id;
+    cardIndex = 0;
+    isCardFlipped = false;
+    switchView("decks");
+    renderStudyTab();
+    document.getElementById("deckCreatorCard")?.scrollIntoView({ behavior: "smooth" });
+    document.getElementById("newDeckTitleInput")?.focus();
+  });
+
+  document.getElementById("heroCreateNotesBtn")?.addEventListener("click", () => {
     switchView("notes");
     document.getElementById("newNoteTitleInput")?.focus();
   });
@@ -1985,6 +2286,7 @@ function initApp() {
     cardIndex = 0;
     isCardFlipped = false;
     switchView("decks");
+    renderStudyTab();
   });
 
   document.getElementById("viewAllDecksBtn")?.addEventListener("click", () => {
@@ -2026,6 +2328,7 @@ function initApp() {
     flushPendingNoteSync();
   });
 
+  setupDeckCreatorInDecksView();
   setupNotesFeature();
   setupIvCalculator();
   setupRleForm();

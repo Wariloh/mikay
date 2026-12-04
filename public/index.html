@@ -97,12 +97,13 @@
           </div>
         </div>
         <div class="action-row">
-          <button type="button" id="heroCreateBtn" class="hero-cta">+ Create new</button>
+          <button type="button" id="heroCreateFlashcardsBtn" class="hero-cta">CREATE FLASH CARDS</button>
+          <button type="button" id="heroCreateNotesBtn" class="secondary-btn">CREATE NOTES</button>
           <button type="button" id="heroStartReviewBtn" class="secondary-btn">Start Reviewing</button>
         </div>
       </section>
 
-      <!-- VIEW 1: STUDY HUB -->
+      <!-- VIEW 1: STUDY HUB (No flashcard creator here) -->
       <div id="view-hub" class="view-section active">
         <section class="section-block">
           <div class="section-head">
@@ -186,11 +187,69 @@
         </section>
       </div>
 
-      <!-- VIEW 2: FLASHCARDS & DECK STUDY LOOP -->
+      <!-- VIEW 2: FLASHCARDS & DECK STUDY LOOP + FILE/AI CREATOR -->
       <div id="view-decks" class="view-section hidden">
         <div class="notes-top-nav">
           <button type="button" class="secondary-btn view-back-btn">← Back</button>
         </div>
+
+        <section class="dark-card" id="deckCreatorCard" style="margin-bottom:16px;">
+          <div class="row-between">
+            <div>
+              <h2 style="margin:0;">Create Flashcards (PDF, Word, TXT &amp; AI)</h2>
+              <p class="muted-text" style="margin-bottom:0;">Upload a <strong>.pdf</strong>, <strong>.docx</strong>, or <strong>.txt</strong> reviewer—or paste notes—and generate flashcards with AI.</p>
+            </div>
+          </div>
+
+          <form id="createAiDeckForm" class="stack-form" style="margin-top:12px;">
+            <div class="grid-2">
+              <label class="field">
+                <span>Deck Title</span>
+                <input
+                  type="text"
+                  id="newDeckTitleInput"
+                  placeholder="e.g., Pharmacology Reviewer or Med-Surg Ch. 4"
+                />
+              </label>
+
+              <label class="field">
+                <span>Flashcard Count (5–50)</span>
+                <input
+                  type="number"
+                  id="newDeckLimitInput"
+                  min="5"
+                  max="50"
+                  value="20"
+                />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Upload Reviewer File (.pdf, .docx, .txt)</span>
+              <input
+                type="file"
+                id="reviewerFileInput"
+                accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+              />
+              <small id="reviewerFileStatus" class="muted-text">Supports PDF, Word (.docx), and plain text (.txt).</small>
+            </label>
+
+            <label class="field">
+              <span>Reviewer Text</span>
+              <textarea
+                id="reviewerTextInput"
+                rows="6"
+                placeholder="Uploaded PDF, Word, or TXT text appears here automatically—or paste your reviewer notes directly..."
+              ></textarea>
+            </label>
+
+            <div class="action-row">
+              <button type="submit" id="generateDeckBtn" class="primary-btn">Generate Flashcards with AI</button>
+              <button type="button" id="clearDeckCreatorBtn" class="secondary-btn">Clear</button>
+            </div>
+            <p id="deckCreatorFeedback" class="muted-text" style="margin-bottom:0;" role="status" aria-live="polite"></p>
+          </form>
+        </section>
 
         <div class="grid-2-wide">
           <section class="dark-card">

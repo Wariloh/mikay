@@ -1,10 +1,12 @@
-const CACHE_NAME = "mikay-study-hub-v5";
-const STATIC_ASSETS = [
+const CACHE_NAME = "mikay-study-hub-v6";
+const CORE_ASSETS = [
   "/",
   "/index.html",
   "/style.css",
   "/app.js",
-  "/manifest.json",
+  "/manifest.json"
+];
+const OPTIONAL_ASSETS = [
   "/pdf.worker.min.js",
   "/icon-192.png",
   "/icon-512.png"
@@ -12,7 +14,21 @@ const STATIC_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(CORE_ASSETS);
+      await Promise.all(
+        OPTIONAL_ASSETS.map(async (asset) => {
+          try {
+            const res = await fetch(asset);
+            if (res && res.ok) {
+              await cache.put(asset, res);
+            }
+          } catch {
+            // Skip missing optional asset so install still succeeds
+          }
+        })
+      );
+    })
   );
   self.skipWaiting();
 });
