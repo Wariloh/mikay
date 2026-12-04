@@ -1305,3 +1305,17 @@ if (document.readyState === "loading") {
 } else {
   initEventsFeature();
 }
+function initCompactEventsAndBell() {
+  document.getElementById("reviewerFileInput")?.addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (f) recordUploadedItem(f.name, "Reviewer file");
+  });
+
+  document.getElementById("createDeckForm")?.addEventListener("submit", () => {
+    const deckTitle = document.getElementById("deckNameInput")?.value.trim();
+    if (deckTitle) recordUploadedItem(deckTitle, "Flashcard deck");
+  });
+
+  setupAssistiveBellDragAndClick();
+  renderEventsUI();
+}

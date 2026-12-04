@@ -197,43 +197,15 @@
             </div>
           </form>
         </section>
-                <!-- Upcoming Events & Reminders -->
-          <section class="dark-card" id="eventsCard">
-            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <h2>Upcoming Events & Reminders</h2>
-              <button type="button" id="enableNotifyBtn" class="secondary-btn">Enable Notifications</button>
-            </div>
-
-            <div id="eventAlertBanner" class="hidden" style="margin:10px 0; padding:10px 12px; border-radius:10px; background:rgba(59,130,246,0.18); border:1px solid #3b82f6; font-weight:600;"></div>
-
-            <form id="eventForm" style="display:grid; grid-template-columns:1fr; gap:10px; margin-top:10px;">
-              <input type="text" id="eventTitle" placeholder="Event name (e.g., RLE Hospital Duty, Med-Surg Quiz)" required />
-
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                <div>
-                  <label for="eventDate" style="display:block; font-size:0.8rem; opacity:0.8; margin-bottom:4px;">Event Date</label>
-                  <input type="date" id="eventDate" required />
-                </div>
-                <div>
-                  <label for="eventLeadDays" style="display:block; font-size:0.8rem; opacity:0.8; margin-bottom:4px;">Remind Me</label>
-                  <select id="eventLeadDays">
-                    <option value="0">On the day (Today)</option>
-                    <option value="1">1 day before</option>
-                    <option value="2">2 days before</option>
-                    <option value="3" selected>3 days before</option>
-                    <option value="4">4 days before</option>
-                    <option value="5">5 days before</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="action-row">
-                <button type="submit" class="primary-btn">Add Event</button>
-              </div>
-            </form>
-
-            <ul id="eventsList" style="list-style:none; padding:0; margin-top:12px; display:flex; flex-direction:column; gap:8px;"></ul>
-          </section>
+               <div id="eventsRightBoxWrapper" class="hidden" style="display:flex; justify-content:flex-end; margin-top:14px;">
+  <section id="eventsDisplaySquare" class="dark-card" style="width:260px; max-width:100%; padding:14px; aspect-ratio:1 / 1; overflow-y:auto;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+      <h3 style="margin:0; font-size:0.98rem;">Events</h3>
+      <span id="eventsBadgeCount" class="pill-tag">0</span>
+    </div>
+    <ul id="compactEventsList" class="checklist-list"></ul>
+  </section>
+</div>
       </div>
 
       <!-- VIEW 2: FLASHCARDS & DECK STUDY LOOP -->
