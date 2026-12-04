@@ -96,10 +96,13 @@
             <p class="hero-sub">Turn your reviewers into flashcards, take quick quizzes, write notes with checklists, and study offline.</p>
           </div>
         </div>
-        <button type="button" id="heroCreateBtn" class="hero-cta">+ Create new</button>
+        <div class="action-row">
+          <button type="button" id="heroCreateBtn" class="hero-cta">+ Create new</button>
+          <button type="button" id="heroStartReviewBtn" class="secondary-btn">Start Reviewing</button>
+        </div>
       </section>
 
-      <!-- VIEW 1: STUDY HUB (3x2 Quick Tools + Recent Study Sets + Notes Preview + Deck Creator) -->
+      <!-- VIEW 1: STUDY HUB -->
       <div id="view-hub" class="view-section active">
         <section class="section-block">
           <div class="section-head">
@@ -174,9 +177,9 @@
           <div id="hubNotesPreview"></div>
         </section>
 
-        <section id="createDeckPanel" class="dark-card">
+        <section id="createDeckPanel" class="dark-card open">
           <h2>Create Flashcards for an Exam or Quiz</h2>
-          <p class="muted-text">Upload a <code>.txt</code>, <code>.md</code>, or <code>.csv</code> file—or paste notes below—to build a deck.</p>
+          <p class="muted-text">Upload a <code>.pdf</code>, <code>.docx</code>, <code>.txt</code>, <code>.md</code>, or <code>.csv</code> file—or paste notes below—to build a deck.</p>
 
           <form id="createDeckForm" class="stack-form">
             <div class="grid-2">
@@ -191,8 +194,8 @@
             </div>
 
             <label class="field">
-              <span>Upload Reviewer File (.txt, .md, .csv)</span>
-              <input type="file" id="reviewerFileInput" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" />
+              <span>Upload Reviewer File (.pdf, .docx, .txt, .md, .csv)</span>
+              <input type="file" id="reviewerFileInput" accept=".pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" />
             </label>
 
             <label class="field">
@@ -209,6 +212,14 @@
               <button type="button" id="loadSampleDeckBtn" class="secondary-btn">Load Sample Nursing Deck</button>
             </div>
           </form>
+        </section>
+
+        <section class="dark-card" id="hubRleCard">
+          <div class="row-between">
+            <h2 style="margin:0;">RLE Shift Tasks</h2>
+            <button type="button" class="secondary-btn" id="hubGoRleBtn">Open Timer &amp; RLE</button>
+          </div>
+          <div id="hubRlePreview"></div>
         </section>
       </div>
 
@@ -236,7 +247,7 @@
         </div>
       </div>
 
-      <!-- VIEW 3: QUICK QUIZ (NO AI) -->
+      <!-- VIEW 3: QUICK QUIZ -->
       <div id="view-quiz" class="view-section hidden">
         <section class="dark-card">
           <div class="row-between">
@@ -261,7 +272,7 @@
         </section>
       </div>
 
-      <!-- VIEW 4: NOTES (WITH EMBEDDED CHECKLIST PER NOTE, EMPTY BY DEFAULT) -->
+      <!-- VIEW 4: NOTES (WITH EMBEDDED CHECKLIST PER NOTE) -->
       <div id="view-notes" class="view-section hidden">
         <section class="dark-card" style="margin-bottom:18px;">
           <h2>Notes</h2>
@@ -274,7 +285,7 @@
               placeholder="New note title (e.g., Math, Science, RLE Duty)"
               required
             />
-            <button type="submit" class="primary-btn">+ Add Note</button>
+            <button type="submit" id="addNoteBtn" class="primary-btn">+ Add Note</button>
           </form>
         </section>
 
@@ -471,75 +482,30 @@
   <button
     type="button"
     id="assistiveBellBtn"
+    class="assistive-bell-btn"
     aria-label="Notifications and upcoming events"
     title="Drag to move • Tap for alerts &amp; uploads"
-    style="
-      position:fixed;
-      right:18px;
-      bottom:86px;
-      width:52px;
-      height:52px;
-      border-radius:16px;
-      border:1px solid rgba(255,255,255,0.22);
-      background:rgba(24,32,48,0.92);
-      color:#fff;
-      font-size:1.35rem;
-      display:flex;
-      align-items:center;
-      justify-content:center;
-      box-shadow:0 8px 24px rgba(0,0,0,0.45);
-      cursor:grab;
-      z-index:999;
-      touch-action:none;
-    "
   >
     🔔
-    <span
-      id="assistiveBellDot"
-      class="hidden"
-      style="
-        position:absolute;
-        top:7px;
-        right:8px;
-        width:9px;
-        height:9px;
-        border-radius:50%;
-        background:#ef4444;
-      "
-    ></span>
+    <span id="assistiveBellDot" class="assistive-bell-dot hidden"></span>
   </button>
 
-  <div
-    id="assistiveBellPopover"
-    class="dark-card hidden"
-    style="
-      position:fixed;
-      right:18px;
-      bottom:148px;
-      width:310px;
-      max-width:calc(100vw - 36px);
-      max-height:65vh;
-      overflow-y:auto;
-      z-index:1000;
-      padding:14px;
-      box-shadow:0 12px 30px rgba(0,0,0,0.55);
-    "
-  >
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+  <div id="assistiveBellPopover" class="dark-card assistive-bell-popover hidden">
+    <div class="bell-popover-head">
       <strong>Alerts &amp; Recent Uploads</strong>
-      <div style="display:flex; gap:6px;">
+      <div class="action-row" style="gap:6px;">
         <button type="button" id="bellEnablePushBtn" class="mini-btn">Alerts</button>
         <button type="button" id="bellCloseBtn" class="mini-btn">✕</button>
       </div>
     </div>
 
     <div style="margin-bottom:10px;">
-      <div style="font-size:0.78rem; opacity:0.75; margin-bottom:4px;">Upcoming Events (Today / 1–5d)</div>
+      <div class="bell-section-label">Upcoming Events (Today / 1–5d)</div>
       <ul id="bellUpcomingList" class="checklist-list"></ul>
     </div>
 
     <div>
-      <div style="font-size:0.78rem; opacity:0.75; margin-bottom:4px;">Uploaded Files &amp; Decks</div>
+      <div class="bell-section-label">Uploaded Files &amp; Decks</div>
       <ul id="bellUploadsList" class="checklist-list"></ul>
     </div>
   </div>

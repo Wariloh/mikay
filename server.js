@@ -17,6 +17,7 @@ const defaultState = {
   loveNote: 'Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!',
   examDate: '',
   decks: [],
+  notes: [],
   events: [],
   dutyTasks: [],
   progress: {
@@ -29,6 +30,28 @@ const defaultState = {
   lastSyncedAt: null
 };
 
+function normalizeNotes(rawNotes) {
+  if (!Array.isArray(rawNotes)) return [];
+  return rawNotes
+    .filter((n) => n && typeof n === 'object')
+    .map((n, idx) => ({
+      id: String(n.id || `note-${Date.now()}-${idx}`),
+      title: String(n.title || 'Untitled Note'),
+      body: typeof n.body === 'string' ? n.body : '',
+      checklist: Array.isArray(n.checklist)
+        ? n.checklist
+            .filter((item) => item && typeof item === 'object')
+            .map((item, cIdx) => ({
+              id: String(item.id || `chk-${Date.now()}-${idx}-${cIdx}`),
+              text: String(item.text || ''),
+              done: Boolean(item.done)
+            }))
+            .filter((item) => item.text.trim().length > 0)
+        : [],
+      updatedAt: n.updatedAt || new Date().toISOString()
+    }));
+}
+
 function normalizeState(raw) {
   const parsed = raw && typeof raw === 'object' ? raw : {};
   const prog = parsed.progress && typeof parsed.progress === 'object' ? parsed.progress : {};
@@ -36,6 +59,7 @@ function normalizeState(raw) {
     loveNote: typeof parsed.loveNote === 'string' && parsed.loveNote.trim() ? parsed.loveNote : defaultState.loveNote,
     examDate: typeof parsed.examDate === 'string' ? parsed.examDate : '',
     decks: Array.isArray(parsed.decks) ? parsed.decks : [],
+    notes: normalizeNotes(parsed.notes),
     dutyTasks: Array.isArray(parsed.dutyTasks) ? parsed.dutyTasks : [],
     events: Array.isArray(parsed.events) ? parsed.events : [],
     progress: {
@@ -204,6 +228,7 @@ app.get('/api/state', async (req, res) => {
       loveNote: db.loveNote,
       examDate: db.examDate,
       decks: db.decks,
+      notes: db.notes,
       dutyTasks: db.dutyTasks,
       events: db.events,
       progress: db.progress,
@@ -258,6 +283,10 @@ app.post('/api/sync', async (req, res) => {
         db.dutyTasks = ev.payload.dutyTasks;
       }
 
+      if (ev.type === 'NOTES_UPDATE' && ev.payload && Array.isArray(ev.payload.notes)) {
+        db.notes = normalizeNotes(ev.payload.notes);
+      }
+
       if (ev.type === 'DECK_CREATED' && ev.payload && ev.payload.deck) {
         const incoming = ev.payload.deck;
         if (!db.decks.some((d) => d.id === incoming.id)) {
@@ -275,6 +304,7 @@ app.post('/api/sync', async (req, res) => {
     if (snapshot && typeof snapshot === 'object') {
       if (Array.isArray(snapshot.events)) db.events = snapshot.events;
       if (Array.isArray(snapshot.decks) && snapshot.decks.length) db.decks = snapshot.decks;
+      if (Array.isArray(snapshot.notes)) db.notes = normalizeNotes(snapshot.notes);
       if (Array.isArray(snapshot.dutyTasks)) db.dutyTasks = snapshot.dutyTasks;
       if (typeof snapshot.examDate === 'string' && snapshot.examDate) db.examDate = snapshot.examDate;
     }
@@ -309,6 +339,7 @@ app.post('/api/admin/dashboard', async (req, res) => {
         loveNote: db.loveNote,
         examDate: db.examDate,
         decks: db.decks,
+        notes: db.notes,
         dutyTasks: db.dutyTasks,
         progress: db.progress,
         lastSyncedAt: db.lastSyncedAt

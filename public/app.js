@@ -48,6 +48,7 @@ function createDefaultState() {
     loveNote: DEFAULT_NOTE,
     examDate: "",
     decks: [SAMPLE_DECK],
+    notes: [],
     dutyTasks: DEFAULT_RLE_TASKS,
     events: [],
     progress: {
@@ -58,6 +59,28 @@ function createDefaultState() {
     },
     lastSyncedAt: null
   };
+}
+
+function normalizeNotes(rawNotes) {
+  if (!Array.isArray(rawNotes)) return [];
+  return rawNotes
+    .filter((n) => n && typeof n === "object")
+    .map((n, idx) => ({
+      id: String(n.id || `note-${Date.now()}-${idx}`),
+      title: String(n.title || "Untitled Note"),
+      body: typeof n.body === "string" ? n.body : "",
+      checklist: Array.isArray(n.checklist)
+        ? n.checklist
+            .filter((item) => item && typeof item === "object")
+            .map((item, cIdx) => ({
+              id: String(item.id || `chk-${Date.now()}-${idx}-${cIdx}`),
+              text: String(item.text || ""),
+              done: Boolean(item.done)
+            }))
+            .filter((item) => item.text.trim().length > 0)
+        : [],
+      updatedAt: n.updatedAt || new Date().toISOString()
+    }));
 }
 
 function loadLocalState() {
@@ -71,6 +94,7 @@ function loadLocalState() {
       ...base,
       ...parsed,
       decks: parsedDecks,
+      notes: normalizeNotes(parsed.notes),
       dutyTasks: Array.isArray(parsed.dutyTasks) ? parsed.dutyTasks : base.dutyTasks,
       events: Array.isArray(parsed.events) ? parsed.events : [],
       progress: {
@@ -107,10 +131,19 @@ function saveQueue() {
 let state = loadLocalState();
 let syncQueue = loadQueue();
 let activeDeckId = state.decks[0]?.id || null;
+let activeNoteId = state.notes[0]?.id || null;
 let cardIndex = 0;
 let isCardFlipped = false;
 let maxFlashcardsLimit = 20;
 let adminPinCache = "";
+
+// Local Quick Quiz state
+let quizSelectedDeckId = "all";
+let quizCurrentCard = null;
+let quizShowAnswer = false;
+let quizScore = 0;
+let quizAttempted = 0;
+let quizStreak = 0;
 
 // Pomodoro state
 let timerSeconds = 25 * 60;
@@ -208,13 +241,6 @@ function updateSyncUI() {
     mobilePill.className = `status-pill ${online ? "online" : "offline"}`;
   }
 
-  const streakCount = state.progress.streakDays.length;
-  const examText = state.examDate ? state.examDate : "Not set";
-  const sub = document.getElementById("streakSubtitle");
-  if (sub) {
-    sub.textContent = `Streak: ${streakCount} ${streakCount === 1 ? "day" : "days"} • Next Exam: ${examText}`;
-  }
-
   const noteEl = document.getElementById("sidebarLoveNote");
   if (noteEl) {
     noteEl.textContent = `"${state.loveNote || DEFAULT_NOTE}"`;
@@ -250,6 +276,7 @@ async function flushSyncQueue() {
         events: batch,
         snapshot: {
           decks: state.decks,
+          notes: state.notes,
           dutyTasks: state.dutyTasks,
           examDate: state.examDate,
           events: state.events || []
@@ -294,6 +321,12 @@ async function hydrateFromServer() {
         activeDeckId = state.decks[0]?.id || null;
       }
     }
+    if (Array.isArray(remote.notes)) {
+      state.notes = normalizeNotes(remote.notes);
+      if (!activeNoteId || !state.notes.some((n) => n.id === activeNoteId)) {
+        activeNoteId = state.notes[0]?.id || null;
+      }
+    }
     if (Array.isArray(remote.dutyTasks)) {
       state.dutyTasks = remote.dutyTasks;
     }
@@ -331,6 +364,11 @@ function switchView(viewName) {
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === viewName);
   });
+  if (viewName === "quiz") {
+    renderQuickQuiz();
+  } else if (viewName === "notes") {
+    renderNotesView();
+  }
   renderHubEvents();
   renderAssistiveBellContent();
   closeSidebar();
@@ -537,10 +575,6 @@ async function buildFlashcardsSmart(rawText, limit = maxFlashcardsLimit) {
   return typeof analyzeAndBuildCards === "function"
     ? analyzeAndBuildCards(cleanedText, safeLimit)
     : [];
-}
-
-function parseReviewerNotes(rawText) {
-  return analyzeAndBuildCards(rawText, maxFlashcardsLimit);
 }
 
 function getDeckMasteryPercent(deck) {
@@ -816,6 +850,329 @@ function renderStudyTab() {
 
   document.getElementById("markGotItBtn")?.addEventListener("click", () => recordAnswer(true));
   document.getElementById("markReviewBtn")?.addEventListener("click", () => recordAnswer(false));
+}
+
+// Local Quick Quiz (No AI)
+function getQuizPool() {
+  if (quizSelectedDeckId && quizSelectedDeckId !== "all") {
+    const deck = state.decks.find((d) => d.id === quizSelectedDeckId);
+    return (deck?.cards || []).map((c) => ({ ...c, deckTitle: deck.title }));
+  }
+  const all = [];
+  for (const deck of state.decks || []) {
+    for (const c of deck.cards || []) {
+      all.push({ ...c, deckTitle: deck.title });
+    }
+  }
+  return all;
+}
+
+function pickNextQuizCard() {
+  const pool = getQuizPool();
+  if (!pool.length) {
+    quizCurrentCard = null;
+    quizShowAnswer = false;
+    return;
+  }
+  const candidates =
+    pool.length > 1 && quizCurrentCard
+      ? pool.filter((c) => c.id !== quizCurrentCard.id)
+      : pool;
+  quizCurrentCard = candidates[Math.floor(Math.random() * candidates.length)];
+  quizShowAnswer = false;
+}
+
+function renderQuickQuiz() {
+  const selectEl = document.getElementById("quizDeckSelect");
+  const scoreEl = document.getElementById("quizScoreText");
+  const streakEl = document.getElementById("quizStreakText");
+  const stageEl = document.getElementById("quizStage");
+  if (!stageEl) return;
+
+  if (selectEl) {
+    const options = [
+      `<option value="all">All Saved Decks</option>`,
+      ...(state.decks || []).map(
+        (d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.title)}</option>`
+      )
+    ];
+    selectEl.innerHTML = options.join("");
+    selectEl.value = state.decks.some((d) => d.id === quizSelectedDeckId) ? quizSelectedDeckId : "all";
+    quizSelectedDeckId = selectEl.value;
+  }
+
+  if (scoreEl) scoreEl.textContent = `${quizScore} / ${quizAttempted}`;
+  if (streakEl) streakEl.textContent = String(quizStreak);
+
+  const pool = getQuizPool();
+  if (!pool.length) {
+    stageEl.innerHTML = `<p class="muted-text">No flashcards available yet. Create a deck or load the sample nursing deck first.</p>`;
+    return;
+  }
+
+  if (!quizCurrentCard || !pool.some((c) => c.id === quizCurrentCard.id)) {
+    pickNextQuizCard();
+  }
+
+  const card = quizCurrentCard;
+  stageEl.innerHTML = `
+    <div class="flashcard-box" id="quizCardBox" role="button" tabindex="0">
+      <div class="card-side-label">${escapeHtml(card.deckTitle || "Deck")} • ${quizShowAnswer ? "Answer" : "Question"}</div>
+      <p class="card-main-text">${escapeHtml(quizShowAnswer ? card.back : card.front)}</p>
+    </div>
+
+    <div class="action-row">
+      ${
+        !quizShowAnswer
+          ? `<button type="button" id="quizRevealBtn" class="primary-btn">Show Answer</button>`
+          : `
+            <button type="button" id="quizCorrectBtn" class="primary-btn">Got It ✓</button>
+            <button type="button" id="quizWrongBtn" class="secondary-btn">Missed ✕</button>
+          `
+      }
+      <button type="button" id="quizSkipBtn" class="mini-btn">Skip Card</button>
+    </div>
+  `;
+
+  const reveal = () => {
+    quizShowAnswer = true;
+    renderQuickQuiz();
+  };
+
+  document.getElementById("quizCardBox")?.addEventListener("click", () => {
+    if (!quizShowAnswer) reveal();
+  });
+  document.getElementById("quizRevealBtn")?.addEventListener("click", reveal);
+
+  document.getElementById("quizCorrectBtn")?.addEventListener("click", () => {
+    quizScore += 1;
+    quizAttempted += 1;
+    quizStreak += 1;
+    pickNextQuizCard();
+    renderQuickQuiz();
+  });
+
+  document.getElementById("quizWrongBtn")?.addEventListener("click", () => {
+    quizAttempted += 1;
+    quizStreak = 0;
+    pickNextQuizCard();
+    renderQuickQuiz();
+  });
+
+  document.getElementById("quizSkipBtn")?.addEventListener("click", () => {
+    pickNextQuizCard();
+    renderQuickQuiz();
+  });
+}
+
+// Notes View (Per-note body + checklist, stays on Notes view when saving/editing)
+function syncNotesState() {
+  saveLocalState();
+  renderHubNotesPreview();
+  enqueueEvent("NOTES_UPDATE", { notes: state.notes });
+}
+
+function renderHubNotesPreview() {
+  const container = document.getElementById("hubNotesPreview");
+  if (!container) return;
+
+  if (!Array.isArray(state.notes) || state.notes.length === 0) {
+    container.innerHTML = `<p class="muted-text">No notes created yet. Open Notes to add a subject note or checklist.</p>`;
+    return;
+  }
+
+  container.innerHTML = `
+    <ul class="checklist-list">
+      ${state.notes
+        .slice(0, 4)
+        .map((note) => {
+          const doneCount = (note.checklist || []).filter((i) => i.done).length;
+          const totalCount = (note.checklist || []).length;
+          const checkMeta = totalCount > 0 ? ` • ${doneCount}/${totalCount} checked` : "";
+          return `
+            <li class="event-item">
+              <div>
+                <strong>${escapeHtml(note.title)}</strong>
+                <div class="muted-text">${escapeHtml((note.body || "").slice(0, 90) || "No text yet")}${escapeHtml(checkMeta)}</div>
+              </div>
+              <button type="button" class="mini-btn" data-open-note="${escapeHtml(note.id)}">Edit</button>
+            </li>
+          `;
+        })
+        .join("")}
+    </ul>
+  `;
+
+  container.querySelectorAll("[data-open-note]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeNoteId = btn.dataset.openNote;
+      switchView("notes");
+      renderNotesView();
+    });
+  });
+}
+
+function renderNotesView() {
+  const listEl = document.getElementById("notesListContainer");
+  const editorEl = document.getElementById("noteEditorStage");
+  if (!listEl || !editorEl) return;
+
+  if (!state.notes.length) {
+    activeNoteId = null;
+    listEl.innerHTML = `<p class="muted-text">No notes yet. Create one above.</p>`;
+    editorEl.innerHTML = `<p class="muted-text">Add a note title above to start writing and making checklists.</p>`;
+    return;
+  }
+
+  if (!activeNoteId || !state.notes.some((n) => n.id === activeNoteId)) {
+    activeNoteId = state.notes[0].id;
+  }
+
+  listEl.innerHTML = state.notes
+    .map((note) => {
+      const isActive = note.id === activeNoteId ? "active" : "";
+      const doneCount = (note.checklist || []).filter((i) => i.done).length;
+      const totalCount = (note.checklist || []).length;
+      const badge = totalCount > 0 ? `${doneCount}/${totalCount}` : "Note";
+      return `
+        <button type="button" class="deck-select-btn ${isActive}" data-select-note="${escapeHtml(note.id)}">
+          <span>${escapeHtml(note.title)}</span>
+          <span class="pill-tag">${escapeHtml(badge)}</span>
+        </button>
+      `;
+    })
+    .join("");
+
+  listEl.querySelectorAll("[data-select-note]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeNoteId = btn.dataset.selectNote;
+      renderNotesView();
+    });
+  });
+
+  const note = state.notes.find((n) => n.id === activeNoteId) || state.notes[0];
+  const checklistItems = Array.isArray(note.checklist) ? note.checklist : [];
+
+  editorEl.innerHTML = `
+    <div class="row-between">
+      <h2 style="margin:0;">${escapeHtml(note.title)}</h2>
+      <button type="button" id="deleteActiveNoteBtn" class="mini-btn">Delete Note</button>
+    </div>
+
+    <form id="saveNoteBodyForm" class="stack-form" style="margin-bottom: 18px;">
+      <label class="field">
+        <span>Note Content</span>
+        <textarea id="activeNoteBodyInput" rows="5" placeholder="Write your reviewer notes, formulas, or reminders...">${escapeHtml(note.body || "")}</textarea>
+      </label>
+      <div class="action-row">
+        <button type="submit" id="saveNoteBodyBtn" class="primary-btn">Save Note</button>
+        <span id="noteSavedStatus" class="muted-text" style="margin:0; align-self:center;"></span>
+      </div>
+    </form>
+
+    <div class="cheat-group">
+      <h3>Note Checklist</h3>
+      <form id="addNoteChecklistForm" class="inline-form">
+        <input type="text" id="newNoteChecklistInput" placeholder="Add checklist item for this note..." required />
+        <button type="submit" class="secondary-btn">Add Item</button>
+      </form>
+      <ul id="noteChecklistItems" class="checklist">
+        ${
+          checklistItems.length
+            ? checklistItems
+                .map(
+                  (item) => `
+                  <li class="checklist-item">
+                    <label class="checklist-label">
+                      <input type="checkbox" data-note-chk="${escapeHtml(item.id)}" ${item.done ? "checked" : ""} />
+                      <span class="${item.done ? "done-text" : ""}">${escapeHtml(item.text)}</span>
+                    </label>
+                    <button type="button" class="mini-btn" data-del-note-chk="${escapeHtml(item.id)}">✕</button>
+                  </li>
+                `
+                )
+                .join("")
+            : `<li class="muted-text">No checklist items in this note yet.</li>`
+        }
+      </ul>
+    </div>
+  `;
+
+  document.getElementById("saveNoteBodyForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const textarea = document.getElementById("activeNoteBodyInput");
+    note.body = textarea ? textarea.value : "";
+    note.updatedAt = new Date().toISOString();
+    syncNotesState();
+    const statusEl = document.getElementById("noteSavedStatus");
+    if (statusEl) statusEl.textContent = "Saved!";
+  });
+
+  document.getElementById("deleteActiveNoteBtn")?.addEventListener("click", () => {
+    if (!confirm(`Delete note "${note.title}"?`)) return;
+    state.notes = state.notes.filter((n) => n.id !== note.id);
+    activeNoteId = state.notes[0]?.id || null;
+    syncNotesState();
+    renderNotesView();
+  });
+
+  document.getElementById("addNoteChecklistForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = document.getElementById("newNoteChecklistInput");
+    const text = input?.value.trim() || "";
+    if (!text) return;
+    note.checklist = Array.isArray(note.checklist) ? note.checklist : [];
+    note.checklist.push({
+      id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      text,
+      done: false
+    });
+    note.updatedAt = new Date().toISOString();
+    syncNotesState();
+    renderNotesView();
+  });
+
+  editorEl.querySelectorAll("[data-note-chk]").forEach((chk) => {
+    chk.addEventListener("change", () => {
+      const target = (note.checklist || []).find((i) => i.id === chk.dataset.noteChk);
+      if (!target) return;
+      target.done = chk.checked;
+      note.updatedAt = new Date().toISOString();
+      syncNotesState();
+      renderNotesView();
+    });
+  });
+
+  editorEl.querySelectorAll("[data-del-note-chk]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      note.checklist = (note.checklist || []).filter((i) => i.id !== btn.dataset.delNoteChk);
+      note.updatedAt = new Date().toISOString();
+      syncNotesState();
+      renderNotesView();
+    });
+  });
+}
+
+function setupNotesFeature() {
+  document.getElementById("createNoteForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = document.getElementById("newNoteTitleInput");
+    const title = input?.value.trim() || "";
+    if (!title) return;
+
+    const newNote = {
+      id: `note-${Date.now()}`,
+      title,
+      body: "",
+      checklist: [],
+      updatedAt: new Date().toISOString()
+    };
+    state.notes.unshift(newNote);
+    activeNoteId = newNote.id;
+    input.value = "";
+    syncNotesState();
+    renderNotesView();
+  });
 }
 
 // IV Drip Calculator
@@ -1501,6 +1858,19 @@ function fireDueEventNotifications() {
   renderAssistiveBellContent();
 }
 
+function clampBellPosition(left, top, btn) {
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const w = btn.offsetWidth || 54;
+  const h = btn.offsetHeight || 54;
+  const maxLeft = Math.max(8, vw - w - 8);
+  const maxTop = Math.max(8, vh - h - 8);
+  return {
+    left: Math.min(Math.max(8, left), maxLeft),
+    top: Math.min(Math.max(8, top), maxTop)
+  };
+}
+
 function setupAssistiveBellDragAndClick() {
   const btn = document.getElementById("assistiveBellBtn");
   const popover = document.getElementById("assistiveBellPopover");
@@ -1509,30 +1879,46 @@ function setupAssistiveBellDragAndClick() {
   const goEventsBtn = document.getElementById("bellOpenEventsBtn");
   if (!btn) return;
 
+  const ensureBellInBounds = () => {
+    const rect = btn.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const clamped = clampBellPosition(rect.left, rect.top, btn);
+    btn.style.left = `${clamped.left}px`;
+    btn.style.top = `${clamped.top}px`;
+    btn.style.right = "auto";
+    btn.style.bottom = "auto";
+  };
+
   try {
     const savedPos = JSON.parse(localStorage.getItem(BELL_POS_KEY) || "null");
     if (savedPos && typeof savedPos.left === "number" && typeof savedPos.top === "number") {
-      btn.style.left = `${savedPos.left}px`;
-      btn.style.top = `${savedPos.top}px`;
+      const clamped = clampBellPosition(savedPos.left, savedPos.top, btn);
+      btn.style.left = `${clamped.left}px`;
+      btn.style.top = `${clamped.top}px`;
       btn.style.right = "auto";
       btn.style.bottom = "auto";
+    } else {
+      ensureBellInBounds();
     }
   } catch {
-    // Ignore invalid saved position
+    ensureBellInBounds();
   }
 
   const positionPopoverNearBell = () => {
     if (!popover) return;
+    const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
     const rect = btn.getBoundingClientRect();
-    const popWidth = Math.min(310, window.innerWidth - 24);
+    const popWidth = Math.min(310, vw - 24);
+    const popHeight = Math.min(260, vh - 24);
     const left = Math.min(
       Math.max(12, rect.left + rect.width / 2 - popWidth / 2),
-      window.innerWidth - popWidth - 12
+      Math.max(12, vw - popWidth - 12)
     );
     const top =
-      rect.top > 240
-        ? Math.max(12, rect.top - 220)
-        : Math.min(window.innerHeight - 230, rect.bottom + 10);
+      rect.top > popHeight + 20
+        ? Math.max(12, rect.top - popHeight - 10)
+        : Math.min(Math.max(12, vh - popHeight - 12), rect.bottom + 10);
     popover.style.width = `${popWidth}px`;
     popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
@@ -1556,25 +1942,25 @@ function setupAssistiveBellDragAndClick() {
     startY = e.clientY;
     origLeft = rect.left;
     origTop = rect.top;
-    btn.setPointerCapture?.(e.pointerId);
+    try {
+      btn.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore if pointer capture isn't supported
+    }
   };
 
   const onPointerMove = (e) => {
     if (!dragging) return;
     const dx = e.clientX - startX;
     const dy = e.clientY - startY;
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
       moved = true;
     }
     if (!moved) return;
 
-    const maxLeft = Math.max(8, window.innerWidth - btn.offsetWidth - 8);
-    const maxTop = Math.max(8, window.innerHeight - btn.offsetHeight - 8);
-    const nextLeft = Math.min(Math.max(8, origLeft + dx), maxLeft);
-    const nextTop = Math.min(Math.max(8, origTop + dy), maxTop);
-
-    btn.style.left = `${nextLeft}px`;
-    btn.style.top = `${nextTop}px`;
+    const clamped = clampBellPosition(origLeft + dx, origTop + dy, btn);
+    btn.style.left = `${clamped.left}px`;
+    btn.style.top = `${clamped.top}px`;
     btn.style.right = "auto";
     btn.style.bottom = "auto";
     if (popover && !popover.classList.contains("hidden")) {
@@ -1585,7 +1971,11 @@ function setupAssistiveBellDragAndClick() {
   const onPointerUp = (e) => {
     if (!dragging) return;
     dragging = false;
-    btn.releasePointerCapture?.(e.pointerId);
+    try {
+      btn.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore
+    }
 
     if (moved) {
       const rect = btn.getBoundingClientRect();
@@ -1612,6 +2002,9 @@ function setupAssistiveBellDragAndClick() {
   btn.addEventListener("pointerdown", onPointerDown);
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerUp);
+  window.addEventListener("resize", ensureBellInBounds);
+  window.visualViewport?.addEventListener("resize", ensureBellInBounds);
 
   enablePushBtn?.addEventListener("click", () => {
     if ("Notification" in window) {
@@ -1651,6 +2044,9 @@ function initEventsAndBellFeatures() {
 function renderAll() {
   renderRecentDecks();
   renderStudyTab();
+  renderQuickQuiz();
+  renderHubNotesPreview();
+  renderNotesView();
   renderRleTasks();
   renderHubRlePreview();
   renderEventsTab();
@@ -1699,11 +2095,6 @@ function initApp() {
     openCreateDeckPanel();
   });
 
-  document.getElementById("heroCreateSetBtn")?.addEventListener("click", () => {
-    switchView("hub");
-    openCreateDeckPanel();
-  });
-
   document.getElementById("heroStartReviewBtn")?.addEventListener("click", () => {
     if (!activeDeckId && state.decks[0]) activeDeckId = state.decks[0].id;
     cardIndex = 0;
@@ -1724,19 +2115,34 @@ function initApp() {
     openCreateDeckPanel();
   });
 
+  document.getElementById("hubGoNotesBtn")?.addEventListener("click", () => {
+    switchView("notes");
+  });
+
   document.getElementById("hubGoRleBtn")?.addEventListener("click", () => {
     switchView("rle");
     document.getElementById("rleChecklistCard")?.scrollIntoView({ behavior: "smooth" });
   });
 
-  document.getElementById("openDecksFromPomodoroBtn")?.addEventListener("click", () => {
-    switchView("decks");
+  document.getElementById("quizDeckSelect")?.addEventListener("change", (e) => {
+    quizSelectedDeckId = e.target.value;
+    pickNextQuizCard();
+    renderQuickQuiz();
+  });
+
+  document.getElementById("quizResetScoreBtn")?.addEventListener("click", () => {
+    quizScore = 0;
+    quizAttempted = 0;
+    quizStreak = 0;
+    pickNextQuizCard();
+    renderQuickQuiz();
   });
 
   document.getElementById("syncNowBtn")?.addEventListener("click", () => {
     flushSyncQueue();
   });
 
+  setupNotesFeature();
   setupDeckCreation();
   setupIvCalculator();
   setupRleForm();
