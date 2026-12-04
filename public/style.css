@@ -223,6 +223,42 @@ code {
   min-width: 0;
 }
 
+/* Full-Screen Phone Note View Mode */
+body.note-focus-mode .mobile-topbar,
+body.note-focus-mode .app-shell,
+body.note-focus-mode .sidebar-backdrop,
+body.note-focus-mode .assistive-bell-btn,
+body.note-focus-mode .assistive-bell-popover {
+  display: none !important;
+}
+
+@keyframes noteZoomIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.apple-note-sheet:not(.hidden) {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: 100%;
+  border-radius: 0;
+  border: none;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  background: #101624;
+  margin-bottom: 0;
+  animation: noteZoomIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Hero Banner */
 .hero-banner {
   background: linear-gradient(120deg, #1b2438 0%, #161d2e 65%, #1f2238 100%);
@@ -676,7 +712,14 @@ button {
   background: var(--bg-card-soft);
 }
 
-/* Apple Notes-style List & Sheet */
+/* Notes List & Full-Screen Inline Checklist Editor */
+.notes-top-nav {
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .notes-title-list {
   display: flex;
   flex-direction: column;
@@ -727,15 +770,6 @@ button {
   color: var(--muted);
 }
 
-.apple-note-sheet {
-  background: #121826;
-  border: 1px solid #2b3856;
-  border-radius: 20px;
-  overflow: hidden;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
-  margin-bottom: 18px;
-}
-
 .apple-note-topbar {
   display: flex;
   align-items: center;
@@ -744,16 +778,17 @@ button {
   padding: 12px 16px;
   background: #172033;
   border-bottom: 1px solid #25304a;
+  flex-shrink: 0;
 }
 
 .apple-top-btn {
   border: none;
   background: transparent;
   color: #f5b942;
-  font-size: 0.98rem;
+  font-size: 1rem;
   font-weight: 600;
   cursor: pointer;
-  padding: 6px 8px;
+  padding: 6px 10px;
   border-radius: 8px;
   min-height: 36px;
 }
@@ -767,13 +802,15 @@ button {
 }
 
 .apple-note-meta {
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: var(--muted);
   text-align: center;
 }
 
 .apple-note-paper {
-  padding: 20px 18px 24px;
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 18px 28px;
   background: #101624;
   display: flex;
   flex-direction: column;
@@ -784,10 +821,10 @@ button {
   border: none;
   background: transparent;
   padding: 4px 2px;
-  font-size: 1.35rem;
+  font-size: 1.55rem;
   font-weight: 700;
   color: var(--text);
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .apple-note-title-input:focus {
@@ -795,42 +832,70 @@ button {
   border-bottom: 1px solid rgba(245, 185, 66, 0.45);
 }
 
-.note-blocks-container {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.note-block-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.note-text-block {
-  flex: 1;
-  min-height: 78px;
-  background: #151d30;
-  border: 1px solid #23304c;
-  border-radius: 12px;
-  padding: 10px 12px;
-  font-size: 0.98rem;
-  line-height: 1.55;
-  color: var(--text);
-}
-
-.note-checklist-block {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: #162036;
-  border: 1px solid rgba(245, 185, 66, 0.28);
-  border-radius: 12px;
+.inline-checklist-hint {
+  font-size: 0.85rem;
+  color: var(--muted);
+  background: #141c2e;
+  border: 1px solid #222f4b;
+  border-radius: 10px;
   padding: 8px 12px;
 }
 
-.note-checklist-block input[type="checkbox"] {
+.note-editor-split {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+}
+
+.apple-note-content-textarea {
+  flex: 1;
+  min-height: 220px;
+  background: #141c2e;
+  border: 1px solid #24324f;
+  border-radius: 14px;
+  padding: 14px;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: var(--text);
+  resize: vertical;
+}
+
+.inline-checklist-card {
+  background: #141d31;
+  border: 1px solid rgba(245, 185, 66, 0.3);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.inline-checklist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #f5b942;
+  margin-bottom: 10px;
+}
+
+.inline-checklist-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inline-check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #0f1524;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.inline-check-row input[type="checkbox"] {
   width: 19px;
   height: 19px;
   min-height: 19px;
@@ -839,49 +904,16 @@ button {
   flex-shrink: 0;
 }
 
-.note-checklist-input {
+.inline-check-text {
   flex: 1;
-  border: none;
-  background: transparent;
-  padding: 4px 6px;
-  min-height: 36px;
-  font-size: 0.96rem;
+  font-size: 0.95rem;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
-.note-checklist-input:focus {
-  outline: none;
-}
-
-.note-checklist-input.checked {
+.inline-check-text.done {
   text-decoration: line-through;
   color: var(--muted);
-}
-
-.note-block-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.note-mini-icon-btn {
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: #172033;
-  color: var(--muted);
-  font-size: 0.78rem;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  padding: 0;
-}
-
-.note-mini-icon-btn:hover {
-  color: var(--text);
-  border-color: var(--accent-blue);
 }
 
 .apple-note-toolbar {
@@ -892,16 +924,17 @@ button {
   padding: 10px 14px;
   background: #172033;
   border-top: 1px solid #25304a;
+  flex-shrink: 0;
 }
 
 .apple-tool-btn {
   flex: 1;
-  min-height: 40px;
+  min-height: 42px;
   border: 1px solid #293754;
   background: #111827;
   color: #f5b942;
   border-radius: 10px;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -917,12 +950,7 @@ button {
 .apple-tool-btn.danger {
   color: #ff8ca3;
   flex: 0 0 auto;
-  padding: 0 12px;
-}
-
-.aa-glyph {
-  font-style: italic;
-  font-weight: 700;
+  padding: 0 14px;
 }
 
 .flashcard-box {

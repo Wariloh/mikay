@@ -235,33 +235,39 @@
         </section>
       </div>
 
-      <!-- VIEW 4: NOTES (APPLE NOTES-STYLE LIST + INLINE CHECKLIST BLOCKS) -->
+      <!-- VIEW 4: NOTES (LIST WITH BACK BUTTON + FULL-SCREEN INLINE CHECKLIST EDITOR) -->
       <div id="view-notes" class="view-section hidden">
-        <section class="dark-card notes-creator-card">
-          <h2>Notes</h2>
-          <p class="muted-text">Create a note title to add it to your list, then tap any note to write and insert checklists in between your notes.</p>
-
-          <form id="createNoteForm" class="inline-form" style="margin-bottom:0;">
-            <input
-              type="text"
-              id="newNoteTitleInput"
-              placeholder="New note title (e.g., Pharmacology Review, RLE Checklist)"
-              required
-            />
-            <button type="submit" id="addNoteBtn" class="primary-btn">+ Add Note</button>
-          </form>
-        </section>
-
-        <section class="dark-card notes-list-card" id="notesListSection">
-          <div class="row-between">
-            <h2 style="margin:0;">Your Notes</h2>
-            <span id="notesCountPill" class="pill-tag">0 notes</span>
+        <div id="notesListViewWrapper">
+          <div class="notes-top-nav">
+            <button type="button" id="notesBackToHubBtn" class="secondary-btn">← Back</button>
           </div>
-          <div id="notesListContainer" class="notes-title-list"></div>
-        </section>
 
-        <!-- APPLE NOTES-STYLE SHEET EDITOR -->
-        <section id="noteSheetModal" class="apple-note-sheet hidden" aria-label="Note Editor">
+          <section class="dark-card notes-creator-card">
+            <h2>Notes</h2>
+            <p class="muted-text">Create a note title to add it to your list, then tap any note to open full screen and write notes with inline checklists.</p>
+
+            <form id="createNoteForm" class="inline-form" style="margin-bottom:0;">
+              <input
+                type="text"
+                id="newNoteTitleInput"
+                placeholder="New note title (e.g., Bird Supplies, RLE Duty)"
+                required
+              />
+              <button type="submit" id="addNoteBtn" class="primary-btn">+ Add Note</button>
+            </form>
+          </section>
+
+          <section class="dark-card notes-list-card" id="notesListSection">
+            <div class="row-between">
+              <h2 style="margin:0;">Your Notes</h2>
+              <span id="notesCountPill" class="pill-tag">0 notes</span>
+            </div>
+            <div id="notesListContainer" class="notes-title-list"></div>
+          </section>
+        </div>
+
+        <!-- FULL-SCREEN NOTES APP EDITOR -->
+        <section id="noteSheetModal" class="apple-note-sheet hidden" aria-label="Full Screen Note Editor">
           <div class="apple-note-topbar">
             <button type="button" id="noteBackListBtn" class="apple-top-btn">‹ Notes</button>
             <div id="noteSheetMeta" class="apple-note-meta">Note</div>
@@ -273,19 +279,34 @@
               type="text"
               id="noteSheetTitleInput"
               class="apple-note-title-input"
-              placeholder="Note Title"
+              placeholder="Title"
             />
-            <div id="noteBlocksContainer" class="note-blocks-container"></div>
+
+            <div class="inline-checklist-hint">
+              Write your note freely, and use <code>[ ] item</code> or <code>[x] item</code> on any line—or tap <strong>☑ Checklist</strong> below—to make interactive checkboxes right inside your note.
+            </div>
+
+            <div class="note-editor-split">
+              <textarea
+                id="noteFullContentInput"
+                class="apple-note-content-textarea"
+                placeholder="Example:&#10;the bird is flyingg and i need some supplies&#10;[ ] bird seed&#10;[ ] water bowl&#10;then clean the cage after"
+              ></textarea>
+
+              <div id="noteInlineChecklistPreview" class="inline-checklist-card">
+                <div class="inline-checklist-head">
+                  <span>Interactive Checklist</span>
+                  <span id="noteInlineChecklistCount" class="pill-tag">0/0</span>
+                </div>
+                <div id="noteInlineChecklistRows" class="inline-checklist-rows"></div>
+              </div>
+            </div>
           </div>
 
           <div class="apple-note-toolbar">
-            <button type="button" id="insertTextBlockBtn" class="apple-tool-btn" title="Add text section">
-              <span class="aa-glyph">Aa</span>
-              <span>Text</span>
-            </button>
-            <button type="button" id="insertChecklistBlockBtn" class="apple-tool-btn" title="Insert checklist item">
+            <button type="button" id="insertChecklistBlockBtn" class="apple-tool-btn" title="Insert checklist item in content">
               <span>☑</span>
-              <span>Checklist</span>
+              <span>Insert Checklist</span>
             </button>
             <button type="button" id="deleteCurrentNoteSheetBtn" class="apple-tool-btn danger" title="Delete this note">
               <span>🗑</span>
