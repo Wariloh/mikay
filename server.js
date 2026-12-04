@@ -7,6 +7,8 @@ const PORT = process.env.PORT || 3000;
 const ADMIN_PIN = process.env.ADMIN_PIN || "1121";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 
+const PUBLIC_DIR = path.join(__dirname, "public");
+const INDEX_FILE = path.join(PUBLIC_DIR, "index.html");
 const DATA_DIR = path.join(__dirname, "data");
 const STATE_FILE = path.join(DATA_DIR, "state.json");
 
@@ -257,10 +259,22 @@ function parseJsonArrayFromText(rawText) {
 }
 
 app.use(express.json({ limit: "2mb" }));
-app.use(express.static(__dirname));
+app.use(express.static(PUBLIC_DIR));
+
+app.get("/", (req, res) => {
+  if (!fs.existsSync(INDEX_FILE)) {
+    return res.status(404).send(`index.html not found in ${PUBLIC_DIR}`);
+  }
+  return res.sendFile(INDEX_FILE);
+});
 
 app.get("/api/health", (req, res) => {
-  res.json({ ok: true, aiConfigured: Boolean(GEMINI_API_KEY) });
+  res.json({
+    ok: true,
+    aiConfigured: Boolean(GEMINI_API_KEY),
+    publicDir: PUBLIC_DIR,
+    hasIndexHtml: fs.existsSync(INDEX_FILE)
+  });
 });
 
 app.get("/api/state", (req, res) => {
@@ -404,4 +418,5 @@ app.post("/api/admin/note", (req, res) => {
 app.listen(PORT, () => {
   ensureDataStore();
   console.log(`MIKAY STUDY HUB running at http://localhost:${PORT}`);
+  console.log(`Serving public directory: ${PUBLIC_DIR}`);
 });

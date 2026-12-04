@@ -1,0 +1,59 @@
+{
+  "loveNote": "Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!",
+  "examDate": "",
+  "decks": [
+    {
+      "id": "deck-sample-nursing",
+      "title": "Nursing Fundamentals & Med-Surg Essentials",
+      "examDate": "",
+      "cards": [
+        {
+          "id": "c-1",
+          "front": "Normal serum potassium level",
+          "back": "3.5 - 5.0 mEq/L (watch for arrhythmias in hypokalemia or hyperkalemia)"
+        },
+        {
+          "id": "c-2",
+          "front": "Antidote for heparin overdose",
+          "back": "Protamine sulfate"
+        },
+        {
+          "id": "c-3",
+          "front": "Kussmaul respirations",
+          "back": "Deep, rapid breathing often associated with diabetic ketoacidosis (DKA)"
+        },
+        {
+          "id": "c-4",
+          "front": "Priority action for suspected transfusion reaction",
+          "back": "Stop the transfusion immediately, keep IV line open with normal saline, and notify the physician"
+        }
+      ]
+    }
+  ],
+  "notes": [],
+  "dutyTasks": [
+    {
+      "id": "rle-1",
+      "text": "Check duty uniform, ID, and closed shoes",
+      "done": false
+    },
+    {
+      "id": "rle-2",
+      "text": "Bring stethoscope, penlight, watch with second hand, and black/blue pens",
+      "done": false
+    },
+    {
+      "id": "rle-3",
+      "text": "Review assigned patients' diagnoses and medications",
+      "done": false
+    }
+  ],
+  "events": [],
+  "progress": {
+    "streakDays": [],
+    "totalReviews": 0,
+    "cards": {},
+    "recentLogs": []
+  },
+  "lastSyncedAt": null
+}
