@@ -30,15 +30,29 @@ const defaultState = {
   lastSyncedAt: null
 };
 
+function buildContentFromLegacy(note) {
+  const parts = [];
+  if (typeof note.body === 'string' && note.body.trim()) {
+    parts.push(note.body.trim());
+  }
+  if (Array.isArray(note.checklist)) {
+    for (const item of note.checklist) {
+      if (item && String(item.text || '').trim()) {
+        parts.push(`${item.done ? '[x]' : '[ ]'} ${String(item.text).trim()}`);
+      }
+    }
+  }
+  return parts.join('\n');
+}
+
 function normalizeNotes(rawNotes) {
   if (!Array.isArray(rawNotes)) return [];
   return rawNotes
     .filter((n) => n && typeof n === 'object')
-    .map((n, idx) => ({
-      id: String(n.id || `note-${Date.now()}-${idx}`),
-      title: String(n.title || 'Untitled Note'),
-      body: typeof n.body === 'string' ? n.body : '',
-      checklist: Array.isArray(n.checklist)
+    .map((n, idx) => {
+      const content =
+        typeof n.content === 'string' ? n.content : buildContentFromLegacy(n);
+      const checklist = Array.isArray(n.checklist)
         ? n.checklist
             .filter((item) => item && typeof item === 'object')
             .map((item, cIdx) => ({
@@ -47,9 +61,17 @@ function normalizeNotes(rawNotes) {
               done: Boolean(item.done)
             }))
             .filter((item) => item.text.trim().length > 0)
-        : [],
-      updatedAt: n.updatedAt || new Date().toISOString()
-    }));
+        : [];
+
+      return {
+        id: String(n.id || `note-${Date.now()}-${idx}`),
+        title: String(n.title || 'Untitled Note'),
+        content,
+        body: typeof n.body === 'string' ? n.body : content,
+        checklist,
+        updatedAt: n.updatedAt || new Date().toISOString()
+      };
+    });
 }
 
 function normalizeState(raw) {
