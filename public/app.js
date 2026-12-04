@@ -416,199 +416,6 @@ function closeSidebar() {
   document.getElementById("sidebarBackdrop")?.classList.remove("open");
 }
 
-function openCreateDeckPanel() {
-  const panel = document.getElementById("createDeckPanel");
-  if (!panel) return;
-  panel.classList.add("open");
-  panel.scrollIntoView({ behavior: "smooth" });
-  document.getElementById("deckNameInput")?.focus();
-}
-
-// Smart Reviewer Analyzer & Card Builder (10-100 card limit)
-function analyzeAndBuildCards(rawText, limit = maxFlashcardsLimit) {
-  const safeLimit = Math.min(100, Math.max(10, Number(limit) || 20));
-  const cleanedRaw = String(rawText || "")
-    .replace(/\u00a0/g, " ")
-    .replace(/[•●▪■◆►]/g, "\n• ");
-
-  const rawLines = cleanedRaw.split(/\r?\n/);
-  const lines = rawLines
-    .map((line) => line.replace(/\s+/g, " ").trim())
-    .filter((line) => {
-      if (!line) return false;
-      if (/^(page\s*\d+|slide\s*\d+|\d+\s*\/\s*\d+|table of contents|references?)$/i.test(line)) return false;
-      return true;
-    });
-
-  const cards = [];
-  const seenFronts = new Set();
-
-  const normalizeKey = (s) =>
-    String(s || "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
-
-  const pushCard = (front, back) => {
-    const cleanFront = String(front || "")
-      .replace(/^[•\-*\d.)]+\s*/, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    const cleanBack = String(back || "")
-      .replace(/^[•\-*]\s*/, "")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    if (cleanFront.length < 3 || cleanBack.length < 2) return;
-    if (cleanFront.toLowerCase() === cleanBack.toLowerCase()) return;
-
-    const key = normalizeKey(cleanFront);
-    if (!key || seenFronts.has(key)) return;
-    seenFronts.add(key);
-
-    cards.push({
-      id: `card-${Date.now()}-${cards.length}-${Math.random().toString(36).slice(2, 6)}`,
-      front: cleanFront,
-      back: cleanBack
-    });
-  };
-
-  let currentHeading = "";
-  let currentBullets = [];
-  let pendingQ = "";
-
-  const flushBlock = () => {
-    if (currentHeading && currentBullets.length) {
-      pushCard(currentHeading, currentBullets.join(" • "));
-    }
-    currentHeading = "";
-    currentBullets = [];
-  };
-
-  for (const line of lines) {
-    if (cards.length >= safeLimit) break;
-
-    if (/^(?:q|question)\s*[:\-–—]\s*/i.test(line)) {
-      flushBlock();
-      pendingQ = line.replace(/^(?:q|question)\s*[:\-–—]\s*/i, "").trim();
-      continue;
-    }
-
-    if (/^(?:a|answer)\s*[:\-–—]\s*/i.test(line) && pendingQ) {
-      const ans = line.replace(/^(?:a|answer)\s*[:\-–—]\s*/i, "").trim();
-      pushCard(pendingQ, ans);
-      pendingQ = "";
-      continue;
-    }
-
-    if (pendingQ) {
-      pushCard(pendingQ, line);
-      pendingQ = "";
-      continue;
-    }
-
-    if (line.includes("|")) {
-      flushBlock();
-      const [rawFront, ...rest] = line.split("|");
-      pushCard(rawFront, rest.join(" | "));
-      continue;
-    }
-
-    const defMatch = line.match(/^[•\-*]?\s*([^:–—]{2,80}?)\s*(?::|\s[–—-]\s)\s+(.+)$/);
-    const isRatioOrTime =
-      defMatch && /^\d+$/.test(defMatch[1].trim()) && /^\d+$/.test(defMatch[2].trim());
-    if (defMatch && !isRatioOrTime && defMatch[2].trim().length >= 3) {
-      flushBlock();
-      pushCard(defMatch[1], defMatch[2]);
-      continue;
-    }
-
-    const isBullet = /^[•\-*]\s+/.test(line);
-    const isShortHeading =
-      !isBullet &&
-      line.length <= 75 &&
-      !/[.!?]$/.test(line) &&
-      line.split(" ").length <= 10;
-
-    if (isShortHeading) {
-      flushBlock();
-      currentHeading = line;
-      continue;
-    }
-
-    if (isBullet && currentHeading) {
-      currentBullets.push(line.replace(/^[•\-*]\s+/, ""));
-      continue;
-    }
-
-    flushBlock();
-
-    const sentences = line.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [line];
-    for (const rawSentence of sentences) {
-      if (cards.length >= safeLimit) break;
-      const s = rawSentence.trim();
-      if (s.length < 18) continue;
-
-      const isMatch = s.match(
-        /^([A-Z][^,.;:]{2,65}?)\s+(?:is|are|refers to|is defined as|means|represents)\s+(.{8,})$/i
-      );
-      if (isMatch) {
-        pushCard(`What is ${isMatch[1].trim()}?`, s);
-        continue;
-      }
-
-      const clinicalMatch = s.match(
-        /^(.{4,70}?)\s+(normal (?:range|level|value)|antidote|priority action|treatment|causes?|symptoms?|signs?)\b(.+)$/i
-      );
-      if (clinicalMatch) {
-        pushCard(`${clinicalMatch[1].trim()} — ${clinicalMatch[2].trim()}?`, s);
-        continue;
-      }
-
-      if (s.endsWith("?")) {
-        pendingQ = s;
-      }
-    }
-  }
-
-  flushBlock();
-  return cards.slice(0, safeLimit);
-}
-
-async function buildFlashcardsSmart(rawText, limit = maxFlashcardsLimit) {
-  const safeLimit = Math.min(100, Math.max(5, Number(limit) || 20));
-  const cleanedText = String(rawText || "").trim();
-  if (!cleanedText) return [];
-
-  if (navigator.onLine) {
-    try {
-      const apiBase =
-        window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
-          ? "/api"
-          : `${window.location.origin}/api`;
-
-      const res = await fetch(`${apiBase}/generate-cards`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: cleanedText, limit: safeLimit })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.cards) && data.cards.length > 0) {
-          return data.cards;
-        }
-      }
-    } catch (_) {
-      // Fall back to local parser when offline or if the AI request fails
-    }
-  }
-
-  return typeof analyzeAndBuildCards === "function"
-    ? analyzeAndBuildCards(cleanedText, safeLimit)
-    : [];
-}
-
 function getDeckMasteryPercent(deck) {
   if (!deck || !deck.cards || !deck.cards.length) return 0;
   let mastered = 0;
@@ -625,7 +432,7 @@ function renderRecentDecks() {
   const grid = document.getElementById("recentDecksGrid");
   if (!grid) return;
 
-  const tiles = state.decks.slice(0, 5).map((deck) => {
+  const tiles = state.decks.slice(0, 6).map((deck) => {
     const mastery = getDeckMasteryPercent(deck);
     return `
       <button type="button" class="deck-tile" data-open-deck="${escapeHtml(deck.id)}">
@@ -638,12 +445,6 @@ function renderRecentDecks() {
     `;
   });
 
-  tiles.push(`
-    <button type="button" id="tileCreateDeckBtn" class="new-set-tile">
-      <span>+ New study set</span>
-    </button>
-  `);
-
   grid.innerHTML = tiles.join("");
 
   grid.querySelectorAll("[data-open-deck]").forEach((btn) => {
@@ -654,10 +455,6 @@ function renderRecentDecks() {
       switchView("decks");
       renderStudyTab();
     });
-  });
-
-  document.getElementById("tileCreateDeckBtn")?.addEventListener("click", () => {
-    openCreateDeckPanel();
   });
 }
 
@@ -746,7 +543,7 @@ function renderStudyTab() {
   if (!deck || !deck.cards.length) {
     titleEl.textContent = "No Flashcards in Deck";
     badgeEl.textContent = "0% mastered";
-    stageEl.innerHTML = `<p class="muted-text">Add reviewer notes to generate cards for this deck.</p>`;
+    stageEl.innerHTML = `<p class="muted-text">No cards in this deck yet.</p>`;
     return;
   }
 
@@ -938,7 +735,7 @@ function renderQuickQuiz() {
 
   const pool = getQuizPool();
   if (!pool.length) {
-    stageEl.innerHTML = `<p class="muted-text">No flashcards available yet. Create a deck or load the sample nursing deck first.</p>`;
+    stageEl.innerHTML = `<p class="muted-text">No flashcards available yet.</p>`;
     return;
   }
 
@@ -1493,153 +1290,6 @@ function setupAdmin() {
   });
 }
 
-// File Extractors (.pdf, .docx, .txt, .md, .csv)
-async function extractPdfText(file) {
-  if (!window.pdfjsLib) {
-    throw new Error("PDF reader is not loaded yet.");
-  }
-  if (window.pdfjsLib.GlobalWorkerOptions) {
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-  }
-  const arrayBuffer = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-  const pages = [];
-
-  for (let i = 1; i <= pdf.numPages; i += 1) {
-    const page = await pdf.getPage(i);
-    const content = await page.getTextContent();
-    let lastY = null;
-    let pageText = "";
-
-    for (const item of content.items) {
-      const y = item.transform ? item.transform[5] : null;
-      if (lastY !== null && y !== null && Math.abs(y - lastY) > 5) {
-        pageText += "\n";
-      } else if (pageText && !pageText.endsWith(" ") && !pageText.endsWith("\n")) {
-        pageText += " ";
-      }
-      pageText += item.str;
-      lastY = y;
-    }
-    pages.push(pageText);
-  }
-  return pages.join("\n\n");
-}
-
-async function extractDocxText(file) {
-  if (!window.mammoth) {
-    throw new Error("DOCX reader is not loaded yet.");
-  }
-  const arrayBuffer = await file.arrayBuffer();
-  const result = await window.mammoth.extractRawText({ arrayBuffer });
-  return result.value || "";
-}
-
-async function extractFileText(file) {
-  const name = String(file.name || "").toLowerCase();
-  if (name.endsWith(".pdf")) {
-    return extractPdfText(file);
-  }
-  if (name.endsWith(".docx")) {
-    return extractDocxText(file);
-  }
-  return file.text();
-}
-
-// Deck Creation Form & File Upload
-function setupDeckCreation() {
-  const fileInput = document.getElementById("reviewerFileInput");
-  const textInput = document.getElementById("reviewerTextInput");
-
-  fileInput?.addEventListener("change", async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-
-    try {
-      const text = await extractFileText(file);
-      recordUploadedItem(file.name, "Reviewer file");
-      if (textInput) {
-        textInput.value = textInput.value.trim() ? `${textInput.value}\n\n${text}` : text;
-      }
-      const nameInput = document.getElementById("deckNameInput");
-      if (nameInput && !nameInput.value.trim()) {
-        nameInput.value = file.name.replace(/\.(docx|pdf|txt|md|csv)$/i, "");
-      }
-    } catch (err) {
-      alert(err.message || "Could not read file");
-    }
-  });
-
-  document.getElementById("createDeckForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const formEl = e.currentTarget;
-    const submitBtn = formEl.querySelector('button[type="submit"]');
-    const title = document.getElementById("deckNameInput")?.value.trim() || "";
-    const examDate = document.getElementById("deckDateInput")?.value || "";
-    const rawNotes = textInput?.value || "";
-
-    if (!title || !rawNotes.trim()) {
-      alert("Please enter a deck name and upload or paste reviewer notes.");
-      return;
-    }
-
-    if (submitBtn) {
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Generating Cards...";
-    }
-
-    let cards = [];
-    try {
-      cards = await buildFlashcardsSmart(rawNotes, maxFlashcardsLimit);
-    } finally {
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.textContent = "Save Study Deck";
-      }
-    }
-
-    if (!cards.length) {
-      alert("Could not generate flashcards from those notes. Try adding clearer terms, definitions, or sentences.");
-      return;
-    }
-
-    const newDeck = {
-      id: `deck-${Date.now()}`,
-      title,
-      examDate,
-      cards
-    };
-
-    state.decks.unshift(newDeck);
-    if (examDate) state.examDate = examDate;
-    activeDeckId = newDeck.id;
-    cardIndex = 0;
-    isCardFlipped = false;
-
-    recordUploadedItem(title, "Flashcard deck");
-    saveLocalState();
-    renderAll();
-    enqueueEvent("DECK_CREATED", { deck: newDeck, examDate: state.examDate });
-
-    formEl.reset();
-    switchView("decks");
-  });
-
-  document.getElementById("loadSampleDeckBtn")?.addEventListener("click", () => {
-    if (!state.decks.some((d) => d.id === SAMPLE_DECK.id)) {
-      state.decks.unshift(SAMPLE_DECK);
-    }
-    activeDeckId = SAMPLE_DECK.id;
-    cardIndex = 0;
-    isCardFlipped = false;
-    saveLocalState();
-    renderAll();
-    flushSyncQueue();
-    switchView("decks");
-  });
-}
-
 // Events Display (Sidebar Next Event + Events Tab)
 function getSortedUpcomingEvents() {
   return getEventsData()
@@ -2086,11 +1736,7 @@ function initApp() {
       switchView(targetView);
 
       if (targetView === "decks") {
-        if (focusTarget === "create") {
-          openCreateDeckPanel();
-        } else {
-          renderStudyTab();
-        }
+        renderStudyTab();
       } else if (targetView === "clinical") {
         const elId = focusTarget === "labs" ? "labsCheatCard" : "ivCalcCard";
         document.getElementById(elId)?.scrollIntoView({ behavior: "smooth" });
@@ -2107,8 +1753,8 @@ function initApp() {
   document.getElementById("sidebarBackdrop")?.addEventListener("click", closeSidebar);
 
   document.getElementById("heroCreateBtn")?.addEventListener("click", () => {
-    switchView("hub");
-    openCreateDeckPanel();
+    switchView("notes");
+    document.getElementById("newNoteTitleInput")?.focus();
   });
 
   document.getElementById("heroStartReviewBtn")?.addEventListener("click", () => {
@@ -2128,7 +1774,6 @@ function initApp() {
 
   document.getElementById("backToCreateBtn")?.addEventListener("click", () => {
     switchView("hub");
-    openCreateDeckPanel();
   });
 
   document.getElementById("hubGoNotesBtn")?.addEventListener("click", () => {
@@ -2159,7 +1804,6 @@ function initApp() {
   });
 
   setupNotesFeature();
-  setupDeckCreation();
   setupIvCalculator();
   setupRleForm();
   setupPomodoro();

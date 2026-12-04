@@ -177,43 +177,6 @@
           <div id="hubNotesPreview"></div>
         </section>
 
-        <section id="createDeckPanel" class="dark-card open">
-          <h2>Create Flashcards for an Exam or Quiz</h2>
-          <p class="muted-text">Upload a <code>.pdf</code>, <code>.docx</code>, <code>.txt</code>, <code>.md</code>, or <code>.csv</code> file—or paste notes below—to build a deck.</p>
-
-          <form id="createDeckForm" class="stack-form">
-            <div class="grid-2">
-              <label class="field">
-                <span>Exam / Quiz Name</span>
-                <input type="text" id="deckNameInput" placeholder="e.g., Med-Surg Quiz 2: Electrolytes" required />
-              </label>
-              <label class="field">
-                <span>Exam / Quiz Date</span>
-                <input type="date" id="deckDateInput" />
-              </label>
-            </div>
-
-            <label class="field">
-              <span>Upload Reviewer File (.pdf, .docx, .txt, .md, .csv)</span>
-              <input type="file" id="reviewerFileInput" accept=".pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" />
-            </label>
-
-            <label class="field">
-              <span>Paste Notes (Use <code>Question | Answer</code> or <code>Term: Definition</code>)</span>
-              <textarea
-                id="reviewerTextInput"
-                rows="5"
-                placeholder="Normal serum potassium | 3.5 - 5.0 mEq/L&#10;Kussmaul respirations: Deep, rapid breathing often seen in DKA&#10;Antidote for heparin | Protamine sulfate"
-              ></textarea>
-            </label>
-
-            <div class="action-row">
-              <button type="submit" class="primary-btn">Save Study Deck</button>
-              <button type="button" id="loadSampleDeckBtn" class="secondary-btn">Load Sample Nursing Deck</button>
-            </div>
-          </form>
-        </section>
-
         <section class="dark-card" id="hubRleCard">
           <div class="row-between">
             <h2 style="margin:0;">RLE Shift Tasks</h2>
@@ -229,7 +192,7 @@
           <section class="dark-card">
             <div class="row-between">
               <h2>Your Decks</h2>
-              <button type="button" id="backToCreateBtn" class="mini-btn">+ New Deck</button>
+              <button type="button" id="backToCreateBtn" class="mini-btn">Study View</button>
             </div>
             <div id="deckListContainer" class="deck-list"></div>
           </section>
@@ -241,7 +204,7 @@
             </div>
 
             <div id="studyStage" class="study-stage">
-              <p class="muted-text">Choose a deck on the left or create a new one from your reviewer notes.</p>
+              <p class="muted-text">Choose a deck on the left to start reviewing flashcards.</p>
             </div>
           </section>
         </div>
@@ -509,7 +472,6 @@
       <ul id="bellUploadsList" class="checklist-list"></ul>
     </div>
   </div>
-
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="app.js"></script>
