@@ -188,6 +188,10 @@
 
       <!-- VIEW 2: FLASHCARDS & DECK STUDY LOOP -->
       <div id="view-decks" class="view-section hidden">
+        <div class="notes-top-nav">
+          <button type="button" class="secondary-btn view-back-btn">← Back</button>
+        </div>
+
         <div class="grid-2-wide">
           <section class="dark-card">
             <div class="row-between">
@@ -212,6 +216,10 @@
 
       <!-- VIEW 3: QUICK QUIZ -->
       <div id="view-quiz" class="view-section hidden">
+        <div class="notes-top-nav">
+          <button type="button" class="secondary-btn view-back-btn">← Back</button>
+        </div>
+
         <section class="dark-card">
           <div class="row-between">
             <div>
@@ -235,7 +243,7 @@
         </section>
       </div>
 
-      <!-- VIEW 4: NOTES (LIST WITH BACK BUTTON + FULL-SCREEN INLINE CHECKLIST EDITOR) -->
+      <!-- VIEW 4: NOTES (LIST WITH BACK BUTTON) -->
       <div id="view-notes" class="view-section hidden">
         <div id="notesListViewWrapper">
           <div class="notes-top-nav">
@@ -265,59 +273,14 @@
             <div id="notesListContainer" class="notes-title-list"></div>
           </section>
         </div>
-
-        <!-- FULL-SCREEN NOTES APP EDITOR -->
-        <section id="noteSheetModal" class="apple-note-sheet hidden" aria-label="Full Screen Note Editor">
-          <div class="apple-note-topbar">
-            <button type="button" id="noteBackListBtn" class="apple-top-btn">‹ Notes</button>
-            <div id="noteSheetMeta" class="apple-note-meta">Note</div>
-            <button type="button" id="noteDoneBtn" class="apple-top-btn primary">Done</button>
-          </div>
-
-          <div class="apple-note-paper">
-            <input
-              type="text"
-              id="noteSheetTitleInput"
-              class="apple-note-title-input"
-              placeholder="Title"
-            />
-
-            <div class="inline-checklist-hint">
-              Write your note freely, and use <code>[ ] item</code> or <code>[x] item</code> on any line—or tap <strong>☑ Checklist</strong> below—to make interactive checkboxes right inside your note.
-            </div>
-
-            <div class="note-editor-split">
-              <textarea
-                id="noteFullContentInput"
-                class="apple-note-content-textarea"
-                placeholder="Example:&#10;the bird is flyingg and i need some supplies&#10;[ ] bird seed&#10;[ ] water bowl&#10;then clean the cage after"
-              ></textarea>
-
-              <div id="noteInlineChecklistPreview" class="inline-checklist-card">
-                <div class="inline-checklist-head">
-                  <span>Interactive Checklist</span>
-                  <span id="noteInlineChecklistCount" class="pill-tag">0/0</span>
-                </div>
-                <div id="noteInlineChecklistRows" class="inline-checklist-rows"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="apple-note-toolbar">
-            <button type="button" id="insertChecklistBlockBtn" class="apple-tool-btn" title="Insert checklist item in content">
-              <span>☑</span>
-              <span>Insert Checklist</span>
-            </button>
-            <button type="button" id="deleteCurrentNoteSheetBtn" class="apple-tool-btn danger" title="Delete this note">
-              <span>🗑</span>
-              <span>Delete</span>
-            </button>
-          </div>
-        </section>
       </div>
 
       <!-- VIEW 5: IV DRIP CALCULATOR & LAB / ABG CHEAT SHEETS -->
       <div id="view-clinical" class="view-section hidden">
+        <div class="notes-top-nav">
+          <button type="button" class="secondary-btn view-back-btn">← Back</button>
+        </div>
+
         <div class="grid-2">
           <section id="ivCalcCard" class="dark-card">
             <h2>IV Drip Rate Calculator</h2>
@@ -383,6 +346,10 @@
 
       <!-- VIEW 6: POMODORO TIMER & RLE SHIFT TASKS -->
       <div id="view-rle" class="view-section hidden">
+        <div class="notes-top-nav">
+          <button type="button" class="secondary-btn view-back-btn">← Back</button>
+        </div>
+
         <div class="grid-2">
           <section id="pomodoroCard" class="dark-card">
             <h2>Pomodoro Focus Timer</h2>
@@ -421,6 +388,10 @@
 
       <!-- VIEW 7: EVENTS & REMINDERS -->
       <div id="view-events" class="view-section hidden">
+        <div class="notes-top-nav">
+          <button type="button" class="secondary-btn view-back-btn">← Back</button>
+        </div>
+
         <section class="dark-card" style="max-width:580px; padding:18px;">
           <h2 style="margin-top:0;">Events &amp; Reminders</h2>
           <form id="sidebarAddEventForm" style="display:flex; flex-direction:column; gap:10px;">
@@ -444,6 +415,10 @@
 
       <!-- VIEW 8: ADMIN DASHBOARD (PIN 1121) -->
       <div id="view-admin" class="view-section hidden">
+        <div class="notes-top-nav">
+          <button type="button" class="secondary-btn view-back-btn">← Back</button>
+        </div>
+
         <section class="dark-card">
           <h2>Admin Progress &amp; Note Control</h2>
           <p class="muted-text">Enter Admin PIN to inspect synced study activity and update Mikay's daily note.</p>
@@ -493,6 +468,55 @@
     </main>
   </div>
 
+  <!-- FULL-SCREEN NOTES APP EDITOR -->
+  <section id="noteSheetModal" class="apple-note-sheet hidden" aria-label="Full Screen Note Editor">
+    <div class="apple-note-topbar">
+      <button type="button" id="noteBackListBtn" class="apple-top-btn">‹ Notes</button>
+      <div id="noteSheetMeta" class="apple-note-meta">Note</div>
+      <button type="button" id="noteDoneBtn" class="apple-top-btn primary">Done</button>
+    </div>
+
+    <div class="apple-note-paper">
+      <input
+        type="text"
+        id="noteSheetTitleInput"
+        class="apple-note-title-input"
+        placeholder="Title"
+      />
+
+      <div class="inline-checklist-hint">
+        Write your note freely, and use <code>[ ] item</code> or <code>[x] item</code> on any line—or tap <strong>☑ Checklist</strong> below—to make interactive checkboxes right inside your note.
+      </div>
+
+      <div class="note-editor-split">
+        <textarea
+          id="noteFullContentInput"
+          class="apple-note-content-textarea"
+          placeholder="Example:&#10;the bird is flyingg and i need some supplies&#10;[ ] bird seed&#10;[ ] water bowl&#10;then clean the cage after"
+        ></textarea>
+
+        <div id="noteInlineChecklistPreview" class="inline-checklist-card">
+          <div class="inline-checklist-head">
+            <span>Interactive Checklist</span>
+            <span id="noteInlineChecklistCount" class="pill-tag">0/0</span>
+          </div>
+          <div id="noteInlineChecklistRows" class="inline-checklist-rows"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="apple-note-toolbar">
+      <button type="button" id="insertChecklistBlockBtn" class="apple-tool-btn" title="Insert checklist item in content">
+        <span>☑</span>
+        <span>Insert Checklist</span>
+      </button>
+      <button type="button" id="deleteCurrentNoteSheetBtn" class="apple-tool-btn danger" title="Delete this note">
+        <span>🗑</span>
+        <span>Delete</span>
+      </button>
+    </div>
+  </section>
+
   <!-- ASSISTIVETOUCH-STYLE DRAGGABLE BELL & POPOVER -->
   <button
     type="button"
@@ -524,6 +548,7 @@
       <ul id="bellUploadsList" class="checklist-list"></ul>
     </div>
   </div>
+
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="app.js"></script>

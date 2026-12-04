@@ -1270,7 +1270,8 @@ function setupPomodoro() {
     btn.addEventListener("click", () => {
       clearInterval(timerInterval);
       timerInterval = null;
-      document.getElementById("timerStartPauseBtn").textContent = "Start";
+      const startBtn = document.getElementById("timerStartPauseBtn");
+      if (startBtn) startBtn.textContent = "Start";
       document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       const mins = parseInt(btn.dataset.minutes, 10) || 25;
@@ -1311,7 +1312,8 @@ function setupPomodoro() {
   document.getElementById("timerResetBtn")?.addEventListener("click", () => {
     clearInterval(timerInterval);
     timerInterval = null;
-    document.getElementById("timerStartPauseBtn").textContent = "Start";
+    const startBtn = document.getElementById("timerStartPauseBtn");
+    if (startBtn) startBtn.textContent = "Start";
     timerSeconds = timerTotalSeconds;
     updateTimerDisplay();
   });
@@ -1341,17 +1343,27 @@ async function fetchAdminDashboard(pin) {
     }
 
     adminPinCache = pin;
-    document.getElementById("adminLockBox").hidden = true;
-    document.getElementById("adminDashboardPanel").hidden = false;
+    const lockBox = document.getElementById("adminLockBox");
+    const dashPanel = document.getElementById("adminDashboardPanel");
+    if (lockBox) lockBox.hidden = true;
+    if (dashPanel) dashPanel.hidden = false;
 
     const d = data.data || {};
-    document.getElementById("adminTotalReviews").textContent = String(d.progress?.totalReviews ?? 0);
-    document.getElementById("adminStreakDays").textContent = String(d.progress?.streakDays?.length ?? 0);
-    document.getElementById("adminDeckCount").textContent = String(d.decks?.length ?? 0);
-    document.getElementById("adminLastSync").textContent = d.lastSyncedAt
-      ? new Date(d.lastSyncedAt).toLocaleString()
-      : "Not yet";
-    document.getElementById("adminNoteInput").value = d.loveNote || "";
+    const totalEl = document.getElementById("adminTotalReviews");
+    const streakEl = document.getElementById("adminStreakDays");
+    const deckCountEl = document.getElementById("adminDeckCount");
+    const lastSyncEl = document.getElementById("adminLastSync");
+    const noteInputEl = document.getElementById("adminNoteInput");
+
+    if (totalEl) totalEl.textContent = String(d.progress?.totalReviews ?? 0);
+    if (streakEl) streakEl.textContent = String(d.progress?.streakDays?.length ?? 0);
+    if (deckCountEl) deckCountEl.textContent = String(d.decks?.length ?? 0);
+    if (lastSyncEl) {
+      lastSyncEl.textContent = d.lastSyncedAt
+        ? new Date(d.lastSyncedAt).toLocaleString()
+        : "Not yet";
+    }
+    if (noteInputEl) noteInputEl.value = d.loveNote || "";
 
     const logs = Array.isArray(d.progress?.recentLogs) ? d.progress.recentLogs : [];
     const actList = document.getElementById("adminActivityList");
@@ -1837,8 +1849,15 @@ function renderAll() {
 }
 
 function initApp() {
+  editingNoteId = null;
+  document.body.classList.remove("note-focus-mode");
+
   document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+
+  document.querySelectorAll(".view-back-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchView("hub"));
   });
 
   document.querySelectorAll(".tool-card[data-jump-view]").forEach((cardBtn) => {

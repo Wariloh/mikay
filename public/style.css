@@ -224,11 +224,11 @@ code {
 }
 
 /* Full-Screen Phone Note View Mode */
-body.note-focus-mode .mobile-topbar,
-body.note-focus-mode .app-shell,
-body.note-focus-mode .sidebar-backdrop,
-body.note-focus-mode .assistive-bell-btn,
-body.note-focus-mode .assistive-bell-popover {
+body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .mobile-topbar,
+body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .app-shell,
+body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .sidebar-backdrop,
+body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .assistive-bell-btn,
+body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .assistive-bell-popover {
   display: none !important;
 }
 
@@ -1320,13 +1320,5 @@ button {
 }
 
 .hidden {
-  display: none !important;
-}
-/* Only hide app-shell when the note sheet is open and not hidden */
-body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .mobile-topbar,
-body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .app-shell,
-body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .sidebar-backdrop,
-body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .assistive-bell-btn,
-body.note-focus-mode:has(#noteSheetModal:not(.hidden)) .assistive-bell-popover {
   display: none !important;
 }
