@@ -95,20 +95,51 @@ function buildContentFromLegacy(note) {
   return parts.join("\n");
 }
 
-function normalizeNotes(rawNotes) {
+function normalizeNotes(rawNotes, localNotes = []) {
   if (!Array.isArray(rawNotes)) return [];
+  const localById = new Map(
+    (Array.isArray(localNotes) ? localNotes : []).map((n) => [String(n.id), n])
+  );
+
   return rawNotes
     .filter((n) => n && typeof n === "object")
     .map((n, idx) => {
-      const content =
+      const id = String(n.id || `note-${Date.now()}-${idx}`);
+      const localMatch = localById.get(id);
+      let content =
         typeof n.content === "string" ? n.content : buildContentFromLegacy(n);
+
+      // Preserve local non-empty content if remote returned empty content or is actively being edited
+      if (
+        localMatch &&
+        typeof localMatch.content === "string" &&
+        localMatch.content.trim().length > 0 &&
+        (!content || content.trim().length === 0 || id === editingNoteId)
+      ) {
+        content = localMatch.content;
+      }
+
+      const title =
+        id === editingNoteId && localMatch?.title
+          ? localMatch.title
+          : String(n.title || localMatch?.title || "Untitled Note");
+
       return {
-        id: String(n.id || `note-${Date.now()}-${idx}`),
-        title: String(n.title || "Untitled Note"),
+        id,
+        title,
         content,
-        updatedAt: n.updatedAt || new Date().toISOString()
+        updatedAt: n.updatedAt || localMatch?.updatedAt || new Date().toISOString()
       };
     });
+}
+
+function mergeNotesPreservingLocal(remoteNotes, localNotes) {
+  const normalizedRemote = normalizeNotes(remoteNotes, localNotes);
+  const remoteIds = new Set(normalizedRemote.map((n) => n.id));
+  const localOnly = (Array.isArray(localNotes) ? localNotes : []).filter(
+    (n) => n && n.id && !remoteIds.has(String(n.id))
+  );
+  return [...localOnly, ...normalizedRemote];
 }
 
 function parseInlineChecklistLines(content) {
@@ -155,7 +186,7 @@ function loadLocalState() {
       ...base,
       ...parsed,
       decks: parsedDecks,
-      notes: normalizeNotes(parsed.notes),
+      notes: normalizeNotes(parsed.notes, parsed.notes),
       dutyTasks: parsedTasks,
       events: sanitizeEventsList(parsed.events),
       progress: {
@@ -200,6 +231,8 @@ let cardIndex = 0;
 let isCardFlipped = false;
 let maxFlashcardsLimit = 20;
 let adminPinCache = "";
+let noteSyncTimer = null;
+let isSyncingNow = false;
 
 // Local Quick Quiz state
 let quizSelectedDeckId = "all";
@@ -298,6 +331,11 @@ function updateSyncUI() {
 }
 
 function enqueueEvent(type, payload) {
+  // Collapse consecutive NOTES_UPDATE events so rapid edits don't flood the queue
+  if (type === "NOTES_UPDATE") {
+    syncQueue = syncQueue.filter((item) => item.type !== "NOTES_UPDATE");
+  }
+
   syncQueue.push({
     eventId: makeEventId(),
     type,
@@ -316,7 +354,13 @@ async function flushSyncQueue() {
     updateSyncUI();
     return;
   }
+  if (isSyncingNow) return;
+  if (!syncQueue.length) {
+    updateSyncUI();
+    return;
+  }
 
+  isSyncingNow = true;
   const batch = [...syncQueue];
   try {
     const res = await fetch("/api/sync", {
@@ -350,6 +394,7 @@ async function flushSyncQueue() {
   } catch {
     // Keep queued events in localStorage to retry later
   } finally {
+    isSyncingNow = false;
     updateSyncUI();
   }
 }
@@ -372,7 +417,7 @@ async function hydrateFromServer() {
       }
     }
     if (Array.isArray(remote.notes) && remote.notes.length > 0) {
-      state.notes = normalizeNotes(remote.notes);
+      state.notes = mergeNotesPreservingLocal(remote.notes, state.notes);
     }
     if (Array.isArray(remote.dutyTasks) && remote.dutyTasks.length > 0) {
       state.dutyTasks = normalizeDutyTasks(remote.dutyTasks);
@@ -410,6 +455,9 @@ function setNoteFocusMode(enabled) {
 
 // Navigation & Sidebar Drawer
 function switchView(viewName) {
+  if (editingNoteId) {
+    flushPendingNoteSync();
+  }
   if (viewName !== "notes") {
     editingNoteId = null;
     setNoteFocusMode(false);
@@ -825,10 +873,48 @@ function renderQuickQuiz() {
 }
 
 // Notes List + Full-Screen Editor + Inline Checklists
-function syncNotesState() {
+function captureActiveEditorFields() {
+  if (!editingNoteId) return;
+  const note = state.notes.find((n) => n.id === editingNoteId);
+  if (!note) return;
+  const titleInput = document.getElementById("noteSheetTitleInput");
+  const contentInput = document.getElementById("noteFullContentInput");
+  if (titleInput) {
+    note.title = titleInput.value.trim() || "Untitled Note";
+  }
+  if (contentInput) {
+    note.content = contentInput.value;
+  }
+  note.updatedAt = new Date().toISOString();
+}
+
+function flushPendingNoteSync() {
+  if (noteSyncTimer) {
+    clearTimeout(noteSyncTimer);
+    noteSyncTimer = null;
+  }
+  captureActiveEditorFields();
   saveLocalState();
   renderHubNotesPreview();
   enqueueEvent("NOTES_UPDATE", { notes: state.notes });
+}
+
+function syncNotesState(immediate = false) {
+  saveLocalState();
+  renderHubNotesPreview();
+  if (immediate) {
+    if (noteSyncTimer) {
+      clearTimeout(noteSyncTimer);
+      noteSyncTimer = null;
+    }
+    enqueueEvent("NOTES_UPDATE", { notes: state.notes });
+    return;
+  }
+  if (noteSyncTimer) clearTimeout(noteSyncTimer);
+  noteSyncTimer = setTimeout(() => {
+    noteSyncTimer = null;
+    enqueueEvent("NOTES_UPDATE", { notes: state.notes });
+  }, 400);
 }
 
 function getNoteChecklistSummary(note) {
@@ -893,6 +979,7 @@ function openNoteSheet(noteId) {
 }
 
 function closeNoteSheet() {
+  flushPendingNoteSync();
   editingNoteId = null;
   setNoteFocusMode(false);
   renderNotesView();
@@ -959,7 +1046,7 @@ function renderNotesView() {
       if (!target) return;
       if (!confirm(`Delete note "${target.title}"?`)) return;
       state.notes = state.notes.filter((n) => n.id !== targetId);
-      syncNotesState();
+      syncNotesState(true);
       renderNotesView();
     });
   });
@@ -1011,7 +1098,7 @@ function renderInlineChecklistRows(note) {
         note.updatedAt = new Date().toISOString();
         const ta = document.getElementById("noteFullContentInput");
         if (ta) ta.value = note.content;
-        syncNotesState();
+        syncNotesState(true);
         renderInlineChecklistRows(note);
       }
     });
@@ -1030,7 +1117,7 @@ function renderNoteSheetEditor(note) {
   titleInput.oninput = () => {
     note.title = titleInput.value.trim() || "Untitled Note";
     note.updatedAt = new Date().toISOString();
-    syncNotesState();
+    syncNotesState(false);
   };
 
   contentInput.oninput = () => {
@@ -1038,10 +1125,11 @@ function renderNoteSheetEditor(note) {
     note.updatedAt = new Date().toISOString();
     saveLocalState();
     renderInlineChecklistRows(note);
+    syncNotesState(false);
   };
 
   contentInput.onblur = () => {
-    syncNotesState();
+    flushPendingNoteSync();
   };
 }
 
@@ -1057,7 +1145,7 @@ function insertChecklistAtCursor(note) {
 
   note.content = updatedText;
   note.updatedAt = new Date().toISOString();
-  syncNotesState();
+  syncNotesState(true);
   renderNoteSheetEditor(note);
 
   if (textarea) {
@@ -1086,7 +1174,7 @@ function setupNotesFeature() {
     };
     state.notes.unshift(newNote);
     input.value = "";
-    syncNotesState();
+    syncNotesState(true);
     openNoteSheet(newNote.id);
   });
 
@@ -1097,12 +1185,10 @@ function setupNotesFeature() {
   });
 
   document.getElementById("noteBackListBtn")?.addEventListener("click", () => {
-    syncNotesState();
     closeNoteSheet();
   });
 
   document.getElementById("noteDoneBtn")?.addEventListener("click", () => {
-    syncNotesState();
     closeNoteSheet();
   });
 
@@ -1110,10 +1196,14 @@ function setupNotesFeature() {
     const note = state.notes.find((n) => n.id === editingNoteId);
     if (!note) return;
     if (!confirm(`Delete note "${note.title}"?`)) return;
+    if (noteSyncTimer) {
+      clearTimeout(noteSyncTimer);
+      noteSyncTimer = null;
+    }
     state.notes = state.notes.filter((n) => n.id !== note.id);
     editingNoteId = null;
     setNoteFocusMode(false);
-    syncNotesState();
+    syncNotesState(true);
     renderNotesView();
   });
 }
@@ -1933,7 +2023,7 @@ function initApp() {
   });
 
   document.getElementById("syncNowBtn")?.addEventListener("click", () => {
-    flushSyncQueue();
+    flushPendingNoteSync();
   });
 
   setupNotesFeature();
@@ -1943,6 +2033,10 @@ function initApp() {
   setupAdmin();
   initEventsAndBellFeatures();
   renderAll();
+
+  window.addEventListener("beforeunload", () => {
+    flushPendingNoteSync();
+  });
 
   window.addEventListener("online", () => {
     updateSyncUI();
