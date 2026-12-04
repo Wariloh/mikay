@@ -966,3 +966,28 @@ button {
 #createDeckPanel.open {
   display: block;
 }
+.hidden {
+  display: none !important;
+}
+
+/* Desktop right-side Events placement on Study Hub */
+@media (min-width: 961px) {
+  #view-hub.view-section.active {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: 0 20px;
+    align-items: start;
+  }
+
+  #view-hub.view-section.active > :not(#studyHubEventsBox) {
+    grid-column: 1;
+  }
+
+  #view-hub.view-section.active > #studyHubEventsBox {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    margin-top: 0 !important;
+    position: sticky;
+    top: 24px;
+  }
+}

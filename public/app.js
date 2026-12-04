@@ -264,10 +264,17 @@ async function hydrateFromServer() {
 function switchView(viewName) {
   document.querySelectorAll(".view-section").forEach((el) => {
     el.classList.toggle("active", el.id === `view-${viewName}`);
+    el.classList.toggle("hidden", el.id !== `view-${viewName}`);
   });
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === viewName);
   });
+  if (typeof renderHubEvents === "function") {
+    renderHubEvents();
+  }
+  if (typeof renderAssistiveBellContent === "function") {
+    renderAssistiveBellContent();
+  }
   closeSidebar();
 }
 
@@ -931,11 +938,13 @@ function renderAll() {
   renderHubRlePreview();
   updateTimerDisplay();
   updateSyncUI();
-  if (typeof renderEventsUI === "function") {
-    renderEventsUI();
+if (typeof renderHubEvents === "function") {
+    renderHubEvents();
+  }
+  if (typeof renderAssistiveBellContent === "function") {
+    renderAssistiveBellContent();
   }
 }
-
 // Event Listeners & Init
   document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -1318,4 +1327,224 @@ function initCompactEventsAndBell() {
 
   setupAssistiveBellDragAndClick();
   renderEventsUI();
+}
+const CUTE_EMPTY_EVENTS_MSG =
+  "Nothing going on right now—cozy calm before the storm, Mikay! Enjoy a little breather. ✨🌸";
+
+function getEventsData() {
+  return typeof state !== "undefined" && Array.isArray(state.events) ? state.events : [];
+}
+
+function setEventsData(next) {
+  if (typeof state !== "undefined") {
+    state.events = next;
+  }
+}
+
+function saveAndSyncEvents() {
+  if (typeof saveLocalState === "function") saveLocalState();
+  if (typeof enqueueEvent === "function") {
+    enqueueEvent("EVENTS_UPDATE", { events: getEventsData() });
+  }
+  if (typeof flushSyncQueue === "function" && navigator.onLine) {
+    flushSyncQueue().catch(() => {});
+  }
+}
+
+function renderHubEvents() {
+  const box = document.getElementById("studyHubEventsBox");
+  const content = document.getElementById("hubEventsContent");
+  const countEl = document.getElementById("hubEventsCount");
+  const manageList = document.getElementById("manageEventsList");
+  const hubView = document.getElementById("view-hub");
+  const events = getEventsData()
+    .slice()
+    .sort((a, b) => getDaysUntilEvent(a.date) - getDaysUntilEvent(b.date));
+
+  // Only show the Events display box when Study Hub is the active view
+  const isStudyHubActive = hubView ? !hubView.classList.contains("hidden") : true;
+  if (box) {
+    box.style.display = isStudyHubActive ? "" : "none";
+  }
+
+  if (countEl) countEl.textContent = String(events.length);
+
+  if (content) {
+    if (!events.length) {
+      content.innerHTML = `<p class="muted-text" style="margin:4px 0;">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
+    } else {
+      content.innerHTML = `<ul class="checklist-list">${events
+        .map((ev) => {
+          const d = getDaysUntilEvent(ev.date);
+          const tag = d < 0 ? "Done" : d === 0 ? "Today" : `In ${d}d`;
+          return `<li class="checklist-item"><span><strong>${escapeHtml(ev.title)}</strong> <small class="muted-text">(${escapeHtml(ev.date)})</small></span><span class="pill-tag">${escapeHtml(tag)}</span></li>`;
+        })
+        .join("")}</ul>`;
+    }
+  }
+
+  if (manageList) {
+    manageList.innerHTML = events.length
+      ? events
+          .map(
+            (ev) => `<li class="checklist-item"><span><strong>${escapeHtml(ev.title)}</strong> — ${escapeHtml(ev.date)} (${Number(ev.remindDaysBefore ?? 0)}d before)</span><button type="button" class="mini-btn" data-del-evt="${escapeHtml(ev.id)}">✕</button></li>`
+          )
+          .join("")
+      : `<li class="checklist-item"><span class="muted-text">No events added yet.</span></li>`;
+
+    manageList.querySelectorAll("[data-del-evt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setEventsData(getEventsData().filter((x) => x.id !== btn.dataset.delEvt));
+        saveAndSyncEvents();
+        renderHubEvents();
+        if (typeof renderAssistiveBellContent === "function") renderAssistiveBellContent();
+      });
+    });
+  }
+}
+
+function setupAssistiveBellDragAndClick() {
+  const bell = document.getElementById("assistiveBellBtn");
+  const popover = document.getElementById("assistiveBellPopover");
+  const closeBtn = document.getElementById("bellCloseBtn");
+  const pushBtn = document.getElementById("bellEnablePushBtn");
+  if (!bell || !popover) return;
+
+  bell.style.touchAction = "none";
+  bell.style.userSelect = "none";
+
+  const savedPos = JSON.parse(localStorage.getItem("mikay_bell_pos_v1") || "null");
+  if (savedPos && typeof savedPos.left === "number" && typeof savedPos.top === "number") {
+    const maxL = Math.max(8, window.innerWidth - bell.offsetWidth - 8);
+    const maxT = Math.max(8, window.innerHeight - bell.offsetHeight - 8);
+    bell.style.left = `${Math.min(maxL, Math.max(8, savedPos.left))}px`;
+    bell.style.top = `${Math.min(maxT, Math.max(8, savedPos.top))}px`;
+    bell.style.right = "auto";
+    bell.style.bottom = "auto";
+  }
+
+  let activePointerId = null;
+  let hasDragged = false;
+  let startX = 0;
+  let startY = 0;
+  let startLeft = 0;
+  let startTop = 0;
+
+  bell.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    activePointerId = e.pointerId;
+    hasDragged = false;
+    const rect = bell.getBoundingClientRect();
+    startX = e.clientX;
+    startY = e.clientY;
+    startLeft = rect.left;
+    startTop = rect.top;
+    bell.style.cursor = "grabbing";
+    bell.setPointerCapture(activePointerId);
+  });
+
+  bell.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== activePointerId) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!hasDragged && Math.hypot(dx, dy) > 6) {
+      hasDragged = true;
+    }
+    if (!hasDragged) return;
+
+    const maxLeft = Math.max(8, window.innerWidth - bell.offsetWidth - 8);
+    const maxTop = Math.max(8, window.innerHeight - bell.offsetHeight - 8);
+    const nextLeft = Math.min(maxLeft, Math.max(8, startLeft + dx));
+    const nextTop = Math.min(maxTop, Math.max(8, startTop + dy));
+
+    bell.style.left = `${nextLeft}px`;
+    bell.style.top = `${nextTop}px`;
+    bell.style.right = "auto";
+    bell.style.bottom = "auto";
+  });
+
+  function releaseBell(e) {
+    if (e.pointerId !== activePointerId) return;
+    try { bell.releasePointerCapture(activePointerId); } catch (_) {}
+    const wasDrag = hasDragged;
+    activePointerId = null;
+    hasDragged = false;
+    bell.style.cursor = "grab";
+
+    if (wasDrag) {
+      const rect = bell.getBoundingClientRect();
+      localStorage.setItem("mikay_bell_pos_v1", JSON.stringify({ left: rect.left, top: rect.top }));
+    } else if (typeof renderAssistiveBellContent === "function") {
+      renderAssistiveBellContent();
+      popover.classList.toggle("hidden");
+    }
+  }
+
+  bell.addEventListener("pointerup", releaseBell);
+  bell.addEventListener("pointercancel", releaseBell);
+
+  closeBtn?.addEventListener("click", () => popover.classList.add("hidden"));
+
+  pushBtn?.addEventListener("click", async () => {
+    if (!("Notification" in window)) return;
+    const perm = await Notification.requestPermission();
+    if (perm === "granted" && typeof fireDueEventNotifications === "function") {
+      fireDueEventNotifications(true);
+    }
+  });
+}
+
+function initEventsAndBellFeatures() {
+  const form = document.getElementById("sidebarAddEventForm");
+  form?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const titleInput = document.getElementById("sidebarEventTitle");
+    const dateInput = document.getElementById("sidebarEventDate");
+    const leadInput = document.getElementById("sidebarEventLead");
+    const title = titleInput?.value.trim() || "";
+    const date = dateInput?.value || "";
+    const remindDaysBefore = leadInput ? Number(leadInput.value) : 3;
+    if (!title || !date) return;
+
+    setEventsData(
+      getEventsData().concat({
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title,
+        date,
+        remindDaysBefore
+      })
+    );
+    saveAndSyncEvents();
+    if (titleInput) titleInput.value = "";
+    renderHubEvents();
+    if (typeof renderAssistiveBellContent === "function") {
+      renderAssistiveBellContent();
+    }
+    if (typeof fireDueEventNotifications === "function") {
+      fireDueEventNotifications(true);
+    }
+  });
+
+  document.getElementById("reviewerFileInput")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (file && typeof recordUploadedItem === "function") {
+      recordUploadedItem(file.name, "Reviewer file");
+    }
+  });
+
+  document.getElementById("createDeckForm")?.addEventListener("submit", () => {
+    const deckName = document.getElementById("deckNameInput")?.value.trim();
+    if (deckName && typeof recordUploadedItem === "function") {
+      recordUploadedItem(deckName, "Flashcard deck");
+    }
+  });
+
+  setupAssistiveBellDragAndClick();
+  renderHubEvents();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initEventsAndBellFeatures);
+} else {
+  initEventsAndBellFeatures();
 }

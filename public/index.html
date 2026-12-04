@@ -47,15 +47,19 @@
         </button>
         <button type="button" class="nav-item" data-view="decks">
           <span class="nav-icon">🃏</span>
-          <span>Flashcards & Decks</span>
+          <span>Flashcards &amp; Decks</span>
         </button>
         <button type="button" class="nav-item" data-view="clinical">
           <span class="nav-icon">🩺</span>
-          <span>IV Drip & Lab / ABG</span>
+          <span>IV Drip &amp; Lab / ABG</span>
         </button>
         <button type="button" class="nav-item" data-view="rle">
           <span class="nav-icon">⏱</span>
-          <span>RLE Checklist & Timer</span>
+          <span>RLE Checklist &amp; Timer</span>
+        </button>
+        <button type="button" class="nav-item" data-view="events" id="navEventsBtn">
+          <span class="nav-icon">📅</span>
+          <span>Events</span>
         </button>
         <button type="button" class="nav-item" data-view="admin">
           <span class="nav-icon">🔒</span>
@@ -87,7 +91,7 @@
         <button type="button" id="heroCreateBtn" class="hero-cta">+ Create new</button>
       </section>
 
-      <!-- VIEW 1: STUDY HUB (Quick Tools + Recent Study Sets + Deck Creator) -->
+      <!-- VIEW 1: STUDY HUB (Quick Tools + Recent Study Sets + RLE + Deck Creator + Events Display) -->
       <div id="view-hub" class="view-section active">
         <section class="section-block">
           <div class="section-head">
@@ -153,12 +157,13 @@
 
           <div id="recentDecksGrid" class="recent-decks-grid"></div>
         </section>
+
         <section class="panel-card" id="hubRleCard">
-        <div class="panel-header">
+          <div class="panel-header">
             <h3>RLE Duty Checklist</h3>
             <button type="button" class="secondary-btn" id="hubGoRleBtn">Open Full Checklist</button>
-        </div>
-        <div id="hubRlePreview"></div>
+          </div>
+          <div id="hubRlePreview"></div>
         </section>
 
         <section id="createDeckPanel" class="dark-card">
@@ -197,19 +202,19 @@
             </div>
           </form>
         </section>
-               <div id="eventsRightBoxWrapper" class="hidden" style="display:flex; justify-content:flex-end; margin-top:14px;">
-  <section id="eventsDisplaySquare" class="dark-card" style="width:260px; max-width:100%; padding:14px; aspect-ratio:1 / 1; overflow-y:auto;">
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-      <h3 style="margin:0; font-size:0.98rem;">Events</h3>
-      <span id="eventsBadgeCount" class="pill-tag">0</span>
-    </div>
-    <ul id="compactEventsList" class="checklist-list"></ul>
-  </section>
-</div>
+
+        <!-- STUDY HUB EVENTS DISPLAY (Shows events or cute empty message only on Study Hub) -->
+        <div id="studyHubEventsBox" class="dark-card" style="padding:16px; margin-top:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h3 style="margin:0;">Events</h3>
+            <span id="hubEventsCount" class="pill-tag">0</span>
+          </div>
+          <div id="hubEventsContent"></div>
+        </div>
       </div>
 
       <!-- VIEW 2: FLASHCARDS & DECK STUDY LOOP -->
-      <div id="view-decks" class="view-section">
+      <div id="view-decks" class="view-section hidden">
         <div class="grid-2-wide">
           <section class="dark-card">
             <div class="row-between">
@@ -233,7 +238,7 @@
       </div>
 
       <!-- VIEW 3: IV DRIP CALCULATOR & LAB / ABG CHEAT SHEETS -->
-      <div id="view-clinical" class="view-section">
+      <div id="view-clinical" class="view-section hidden">
         <div class="grid-2">
           <section id="ivCalcCard" class="dark-card">
             <h2>IV Drip Rate Calculator</h2>
@@ -298,7 +303,7 @@
       </div>
 
       <!-- VIEW 4: RLE CHECKLIST & POMODORO TIMER -->
-      <div id="view-rle" class="view-section">
+      <div id="view-rle" class="view-section hidden">
         <div class="grid-2">
           <section id="rleChecklistCard" class="dark-card">
             <h2>RLE Duty Checklist</h2>
@@ -335,8 +340,31 @@
         </div>
       </div>
 
-      <!-- VIEW 5: ADMIN DASHBOARD (PIN 1121) -->
-      <div id="view-admin" class="view-section">
+      <!-- VIEW 5: EVENTS & REMINDERS -->
+      <div id="view-events" class="view-section hidden">
+        <section class="dark-card" style="max-width:520px; padding:18px;">
+          <h2 style="margin-top:0;">Events &amp; Reminders</h2>
+          <form id="sidebarAddEventForm" style="display:flex; flex-direction:column; gap:10px;">
+            <input type="text" id="sidebarEventTitle" placeholder="Event name (e.g., RLE Duty, Quiz, Exam)" required />
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <input type="date" id="sidebarEventDate" required />
+              <select id="sidebarEventLead" aria-label="Remind days before">
+                <option value="0">Same day (0d)</option>
+                <option value="1">1 day before</option>
+                <option value="2">2 days before</option>
+                <option value="3" selected>3 days before</option>
+                <option value="4">4 days before</option>
+                <option value="5">5 days before</option>
+              </select>
+            </div>
+            <button type="submit" class="primary-btn">Add Event</button>
+          </form>
+          <ul id="manageEventsList" class="checklist-list" style="margin-top:14px;"></ul>
+        </section>
+      </div>
+
+      <!-- VIEW 6: ADMIN DASHBOARD (PIN 1121) -->
+      <div id="view-admin" class="view-section hidden">
         <section class="dark-card">
           <h2>Admin Progress &amp; Note Control</h2>
           <p class="muted-text">Enter Admin PIN to inspect synced study activity and update Mikay's daily note.</p>
@@ -385,10 +413,86 @@
       </div>
     </main>
   </div>
-<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="app.js">
 
-  </script>
+  <!-- ASSISTIVETOUCH-STYLE DRAGGABLE BELL & POPOVER -->
+  <button
+    type="button"
+    id="assistiveBellBtn"
+    aria-label="Notifications and upcoming events"
+    title="Drag to move • Tap for alerts &amp; uploads"
+    style="
+      position:fixed;
+      right:18px;
+      bottom:86px;
+      width:52px;
+      height:52px;
+      border-radius:16px;
+      border:1px solid rgba(255,255,255,0.22);
+      background:rgba(24,32,48,0.92);
+      color:#fff;
+      font-size:1.35rem;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      box-shadow:0 8px 24px rgba(0,0,0,0.45);
+      cursor:grab;
+      z-index:999;
+      touch-action:none;
+    "
+  >
+    🔔
+    <span
+      id="assistiveBellDot"
+      class="hidden"
+      style="
+        position:absolute;
+        top:7px;
+        right:8px;
+        width:9px;
+        height:9px;
+        border-radius:50%;
+        background:#ef4444;
+      "
+    ></span>
+  </button>
+
+  <div
+    id="assistiveBellPopover"
+    class="dark-card hidden"
+    style="
+      position:fixed;
+      right:18px;
+      bottom:148px;
+      width:310px;
+      max-width:calc(100vw - 36px);
+      max-height:65vh;
+      overflow-y:auto;
+      z-index:1000;
+      padding:14px;
+      box-shadow:0 12px 30px rgba(0,0,0,0.55);
+    "
+  >
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+      <strong>Alerts &amp; Recent Uploads</strong>
+      <div style="display:flex; gap:6px;">
+        <button type="button" id="bellEnablePushBtn" class="mini-btn">Alerts</button>
+        <button type="button" id="bellCloseBtn" class="mini-btn">✕</button>
+      </div>
+    </div>
+
+    <div style="margin-bottom:10px;">
+      <div style="font-size:0.78rem; opacity:0.75; margin-bottom:4px;">Upcoming Events (Today / 1–5d)</div>
+      <ul id="bellUpcomingList" class="checklist-list"></ul>
+    </div>
+
+    <div>
+      <div style="font-size:0.78rem; opacity:0.75; margin-bottom:4px;">Uploaded Files &amp; Decks</div>
+      <ul id="bellUploadsList" class="checklist-list"></ul>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
