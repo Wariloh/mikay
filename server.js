@@ -8,7 +8,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const ADMIN_PIN = process.env.ADMIN_PIN || '1121';
 const DATABASE_URL = process.env.DATABASE_URL || '';
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'hub-data.json');
@@ -114,6 +114,21 @@ async function writeState(data) {
   fs.writeFileSync(DB_FILE, JSON.stringify(clean, null, 2));
 }
 
+function parseCardJsonLoose(rawText) {
+  const trimmed = String(rawText || '').trim();
+  const fenced = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  try {
+    return JSON.parse(fenced);
+  } catch {
+    const start = fenced.indexOf('[');
+    const end = fenced.lastIndexOf(']');
+    if (start !== -1 && end !== -1 && end > start) {
+      return JSON.parse(fenced.slice(start, end + 1));
+    }
+    throw new Error('Invalid JSON returned by model');
+  }
+}
+
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -130,11 +145,11 @@ app.post('/api/generate-cards', async (req, res) => {
       return res.status(400).json({ ok: false, message: 'Reviewer text is required' });
     }
 
-    const model = 'gemini-3.8-flash';
+    const model = 'gemini-2.5-flash';
     const prompt = [
-      `Create up to ${limit} simple, clear study flashcards from the notes below.`,
-      `Keep each "front" concise (a term, concept, or direct question) and each "back" clear and accurate.`,
-      `Skip headers, page numbers, and filler. Return ONLY a JSON array of {"front":"...","back":"..."} items.`,
+      `Create up to ${limit} clean, clear study flashcards from the notes below.`,
+      `Each "front" must be a clear question or concept, and each "back" must be a complete, accurate answer.`,
+      `Ignore headers, slide numbers, and fragmented sentences. Return ONLY a JSON array of {"front":"...","back":"..."} items.`,
       `Notes:\n${text}`
     ].join('\n\n');
 
@@ -158,12 +173,13 @@ app.post('/api/generate-cards', async (req, res) => {
 
     if (!response.ok) {
       const details = await response.text();
+      console.error('Gemini API non-OK response:', response.status, details);
       return res.status(response.status).json({ ok: false, message: 'Gemini API error', details });
     }
 
     const data = await response.json();
     const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
-    const parsed = JSON.parse(rawJson);
+    const parsed = parseCardJsonLoose(rawJson);
 
     const cards = (Array.isArray(parsed) ? parsed : [])
       .map((item, idx) => ({
