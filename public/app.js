@@ -425,18 +425,17 @@ async function hydrateFromServer() {
     if (remote.loveNote) state.loveNote = remote.loveNote;
     if (typeof remote.examDate === "string") state.examDate = remote.examDate;
 
-    if (Array.isArray(remote.decks)) {
-      state.decks = remote.decks.length > 0 ? remote.decks : state.decks;
+    if (Array.isArray(remote.decks) && remote.decks.length > 0) {
+      state.decks = remote.decks;
       if (!activeDeckId || !state.decks.some((d) => d.id === activeDeckId)) {
         activeDeckId = state.decks[0]?.id || null;
       }
     }
 
     if (Array.isArray(remote.notes)) {
-      state.notes =
-        remote.notes.length > 0 || remote.lastSyncedAt
-          ? mergeNotesPreservingLocal(remote.notes, state.notes)
-          : state.notes;
+      state.notes = remote.lastSyncedAt
+        ? normalizeNotes(remote.notes, state.notes)
+        : mergeNotesPreservingLocal(remote.notes, state.notes);
     }
 
     if (Array.isArray(remote.dutyTasks) && remote.dutyTasks.length > 0) {
@@ -444,10 +443,7 @@ async function hydrateFromServer() {
     }
 
     if (Array.isArray(remote.events)) {
-      const cleanRemoteEvents = sanitizeEventsList(remote.events);
-      if (cleanRemoteEvents.length > 0 || remote.lastSyncedAt) {
-        state.events = cleanRemoteEvents;
-      }
+      state.events = sanitizeEventsList(remote.events);
     }
 
     if (remote.progress && typeof remote.progress === "object") {

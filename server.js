@@ -292,11 +292,24 @@ app.post("/api/sync", (req, res) => {
   }
 
   if (snapshot) {
-    if (Array.isArray(snapshot.decks) && snapshot.decks.length) db.decks = snapshot.decks;
-    if (Array.isArray(snapshot.notes)) db.notes = normalizeNotes(snapshot.notes);
-    if (Array.isArray(snapshot.dutyTasks)) db.dutyTasks = normalizeDutyTasks(snapshot.dutyTasks);
-    if (typeof snapshot.examDate === "string" && snapshot.examDate) db.examDate = snapshot.examDate;
-    if (Array.isArray(snapshot.events)) db.events = sanitizeEvents(snapshot.events);
+    if (Array.isArray(snapshot.decks) && snapshot.decks.length > 0) {
+      db.decks = snapshot.decks;
+    }
+    if (
+      Array.isArray(snapshot.notes) &&
+      (snapshot.notes.length > 0 || events.some((e) => e.type === "NOTES_UPDATE"))
+    ) {
+      db.notes = normalizeNotes(snapshot.notes);
+    }
+    if (Array.isArray(snapshot.dutyTasks) && snapshot.dutyTasks.length > 0) {
+      db.dutyTasks = normalizeDutyTasks(snapshot.dutyTasks);
+    }
+    if (typeof snapshot.examDate === "string" && snapshot.examDate) {
+      db.examDate = snapshot.examDate;
+    }
+    if (Array.isArray(snapshot.events)) {
+      db.events = sanitizeEvents(snapshot.events);
+    }
   }
 
   db.lastSyncedAt = new Date().toISOString();
