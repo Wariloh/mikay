@@ -1,11 +1,30 @@
 {
   "name": "MIKAY STUDY HUB",
   "short_name": "Mikay Hub",
-  "description": "Offline-first 3rd Year BSN Study Hub with Admin Progress Sync",
+  "description": "Offline-first BSN Study Hub with flashcards, RLE checklist, clinical tools, and progress sync",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#fffaf7",
-  "theme_color": "#c92a42",
-  "icons": []
+  "background_color": "#0c101b",
+  "theme_color": "#0c101b",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }
