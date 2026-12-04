@@ -304,7 +304,7 @@ async function hydrateFromServer() {
       state.progress = {
         streakDays: Array.isArray(remote.progress.streakDays) ? remote.progress.streakDays : state.progress.streakDays,
         totalReviews: Number(remote.progress.totalReviews) || state.progress.totalReviews,
-        cards: remote.progress.cards || remote.progress.cards,
+        cards: remote.progress.cards && typeof remote.progress.cards === "object" ? remote.progress.cards : state.progress.cards,
         recentLogs: Array.isArray(remote.progress.recentLogs) ? remote.progress.recentLogs : state.progress.recentLogs
       };
     }

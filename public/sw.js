@@ -1,11 +1,13 @@
-const CACHE_NAME = "mikay-study-hub-v4";
+const CACHE_NAME = "mikay-study-hub-v5";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
   "/style.css",
   "/app.js",
   "/manifest.json",
-  "/pdf.worker.min.js"
+  "/pdf.worker.min.js",
+  "/icon-192.png",
+  "/icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {

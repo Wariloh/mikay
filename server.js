@@ -145,7 +145,7 @@ app.post('/api/generate-cards', async (req, res) => {
       return res.status(400).json({ ok: false, message: 'Reviewer text is required' });
     }
 
-    const model = 'gemini-2.5-flash';
+    const model = 'gemini-3.5-flash-lite';
     const prompt = [
       `Create up to ${limit} clean, clear study flashcards from the notes below.`,
       `Each "front" must be a clear question or concept, and each "back" must be a complete, accurate answer.`,
