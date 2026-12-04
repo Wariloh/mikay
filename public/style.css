@@ -1332,3 +1332,71 @@ button {
 .hidden {
   display: none !important;
 }
+
+/* Compact Small Phones */
+@media (max-width: 380px) {
+  .main-content {
+    padding-inline: 10px;
+  }
+
+  .panel-card,
+  .dark-card,
+  .hero-banner {
+    padding: 14px;
+    border-radius: 15px;
+  }
+
+  .hero-title {
+    font-size: 1.22rem;
+  }
+
+  .timer-readout {
+    font-size: 2.15rem;
+  }
+}
+
+/* Mobile Flashcard Fit & Controls */
+@media (max-width: 768px) {
+  #studyStage .action-row {
+    gap: 8px;
+  }
+
+  #studyStage .action-row .primary-btn,
+  #studyStage .action-row .secondary-btn,
+  #studyStage .action-row .mini-btn {
+    flex: 1 1 auto;
+    padding: 9px 12px;
+    font-size: 0.88rem;
+  }
+
+  .flashcard-box {
+    padding: 16px;
+    min-height: 150px;
+    max-height: 46dvh;
+    overflow-y: auto;
+    justify-content: flex-start;
+    border-radius: 14px;
+    margin-bottom: 12px;
+  }
+
+  .card-main-text {
+    font-size: 1rem;
+    line-height: 1.45;
+  }
+}
+
+@media (max-width: 380px) {
+  .flashcard-box {
+    padding: 14px;
+    min-height: 136px;
+    max-height: 42dvh;
+  }
+
+  .card-main-text {
+    font-size: 0.95rem;
+  }
+}
+
+.hidden {
+  display: none !important;
+}
