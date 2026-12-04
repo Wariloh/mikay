@@ -57,7 +57,7 @@ self.addEventListener("fetch", (event) => {
   // Network-first for same-origin requests so updates show up cleanly, falling back to cache offline
   if (url.origin === self.location.origin) {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: "no-store" })
         .then((networkRes) => {
           if (networkRes && networkRes.status === 200) {
             const copy = networkRes.clone();

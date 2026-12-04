@@ -438,7 +438,8 @@ async function hydrateFromServer() {
         : mergeNotesPreservingLocal(remote.notes, state.notes);
     }
 
-    if (Array.isArray(remote.dutyTasks) && remote.dutyTasks.length > 0) {
+    const hasPendingRle = syncQueue.some((item) => item.type === "RLE_UPDATE");
+    if (!hasPendingRle && Array.isArray(remote.dutyTasks) && remote.dutyTasks.length > 0) {
       state.dutyTasks = normalizeDutyTasks(remote.dutyTasks);
     }
 
@@ -2358,14 +2359,19 @@ function initApp() {
   renderAll();
 
   window.addEventListener("beforeunload", () => {
+    if (noteSyncTimer) {
+      clearTimeout(noteSyncTimer);
+      noteSyncTimer = null;
+    }
     captureActiveEditorFields();
     saveLocalState();
     if (navigator.onLine && typeof navigator.sendBeacon === "function") {
+      const hasNoteChange = editingNoteId !== null || syncQueue.some((e) => e.type === "NOTES_UPDATE");
       const payload = JSON.stringify({
-        events: syncQueue,
+        events: isSyncingNow ? [] : syncQueue,
         snapshot: {
           decks: state.decks,
-          notes: state.notes,
+          notes: hasNoteChange ? state.notes : undefined,
           dutyTasks: state.dutyTasks,
           examDate: state.examDate,
           events: getEventsData()
