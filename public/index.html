@@ -34,7 +34,7 @@
           <div class="brand-logo">M</div>
           <div>
             <div class="brand-name">MIKAY STUDY HUB</div>
-            <span id="nextEventLabel">No upcoming events</span>
+            <span id="nextEventLabel" class="brand-sub">Study Hub</span>
           </div>
         </div>
         <button type="button" id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close menu">✕</button>
@@ -49,13 +49,21 @@
           <span class="nav-icon">🃏</span>
           <span>Flashcards &amp; Decks</span>
         </button>
+        <button type="button" class="nav-item" data-view="quiz">
+          <span class="nav-icon">⚡</span>
+          <span>Quick Quiz</span>
+        </button>
+        <button type="button" class="nav-item" data-view="notes">
+          <span class="nav-icon">🗒️</span>
+          <span>Notes</span>
+        </button>
         <button type="button" class="nav-item" data-view="clinical">
           <span class="nav-icon">🩺</span>
           <span>IV Drip &amp; Lab / ABG</span>
         </button>
         <button type="button" class="nav-item" data-view="rle">
           <span class="nav-icon">⏱</span>
-          <span>RLE Checklist &amp; Timer</span>
+          <span>Timer &amp; RLE</span>
         </button>
         <button type="button" class="nav-item" data-view="events" id="navEventsBtn">
           <span class="nav-icon">📅</span>
@@ -85,13 +93,13 @@
           <div class="hero-art" aria-hidden="true">📘</div>
           <div>
             <h1 class="hero-title">Ace your exams in less time</h1>
-            <p class="hero-sub">Turn your reviewers into flashcards, calculate IV drips, and track RLE shifts offline.</p>
+            <p class="hero-sub">Turn your reviewers into flashcards, take quick quizzes, write notes with checklists, and study offline.</p>
           </div>
         </div>
         <button type="button" id="heroCreateBtn" class="hero-cta">+ Create new</button>
       </section>
 
-      <!-- VIEW 1: STUDY HUB (Quick Tools + Recent Study Sets + RLE + Deck Creator) -->
+      <!-- VIEW 1: STUDY HUB (3x2 Quick Tools + Recent Study Sets + Notes Preview + Deck Creator) -->
       <div id="view-hub" class="view-section active">
         <section class="section-block">
           <div class="section-head">
@@ -105,14 +113,6 @@
                 <div class="tool-desc">Flip to memorize</div>
               </div>
               <div class="tool-glyph" aria-hidden="true">🃏</div>
-            </button>
-
-            <button type="button" class="tool-card tool-purple" data-jump-view="decks" data-focus="create">
-              <div class="tool-copy">
-                <div class="tool-title">Reviewer deck</div>
-                <div class="tool-desc">Upload .txt/.md/.csv</div>
-              </div>
-              <div class="tool-glyph" aria-hidden="true">📝</div>
             </button>
 
             <button type="button" class="tool-card tool-cyan" data-jump-view="clinical" data-focus="iv">
@@ -131,12 +131,12 @@
               <div class="tool-glyph" aria-hidden="true">⏳</div>
             </button>
 
-            <button type="button" class="tool-card tool-coral" data-jump-view="rle" data-focus="checklist">
+            <button type="button" class="tool-card tool-coral" data-jump-view="notes" data-focus="notes">
               <div class="tool-copy">
-                <div class="tool-title">RLE checklist</div>
-                <div class="tool-desc">Duty tasks &amp; prep</div>
+                <div class="tool-title">Notes</div>
+                <div class="tool-desc">Topic notes &amp; checklists</div>
               </div>
-              <div class="tool-glyph" aria-hidden="true">✅</div>
+              <div class="tool-glyph" aria-hidden="true">🗒️</div>
             </button>
 
             <button type="button" class="tool-card tool-indigo" data-jump-view="clinical" data-focus="labs">
@@ -145,6 +145,14 @@
                 <div class="tool-desc">Normal values cheat sheet</div>
               </div>
               <div class="tool-glyph" aria-hidden="true">🧪</div>
+            </button>
+
+            <button type="button" class="tool-card tool-purple" data-jump-view="quiz" data-focus="quiz">
+              <div class="tool-copy">
+                <div class="tool-title">Quick Quiz</div>
+                <div class="tool-desc">Random deck recall</div>
+              </div>
+              <div class="tool-glyph" aria-hidden="true">⚡</div>
             </button>
           </div>
         </section>
@@ -158,12 +166,12 @@
           <div id="recentDecksGrid" class="recent-decks-grid"></div>
         </section>
 
-        <section class="panel-card" id="hubRleCard">
-          <div class="panel-header">
-            <h3>RLE Duty Checklist</h3>
-            <button type="button" class="secondary-btn" id="hubGoRleBtn">Open Full Checklist</button>
+        <section class="dark-card" id="hubNotesCard">
+          <div class="row-between">
+            <h2 style="margin:0;">Notes</h2>
+            <button type="button" class="secondary-btn" id="hubGoNotesBtn">Open Notes</button>
           </div>
-          <div id="hubRlePreview"></div>
+          <div id="hubNotesPreview"></div>
         </section>
 
         <section id="createDeckPanel" class="dark-card">
@@ -228,7 +236,61 @@
         </div>
       </div>
 
-      <!-- VIEW 3: IV DRIP CALCULATOR & LAB / ABG CHEAT SHEETS -->
+      <!-- VIEW 3: QUICK QUIZ (NO AI) -->
+      <div id="view-quiz" class="view-section hidden">
+        <section class="dark-card">
+          <div class="row-between">
+            <div>
+              <h2>Quick Quiz</h2>
+              <p class="muted-text" style="margin-bottom:0;">Test yourself with random cards from your saved decks.</p>
+            </div>
+            <div class="action-row">
+              <select id="quizDeckSelect" aria-label="Select quiz deck" style="min-height:38px; padding:6px 10px; font-size:0.9rem;">
+                <option value="all">All Saved Decks</option>
+              </select>
+              <button type="button" id="quizResetScoreBtn" class="mini-btn">Reset Score</button>
+            </div>
+          </div>
+
+          <div class="quiz-stats-bar">
+            <span class="pill-tag">Score: <strong id="quizScoreText">0 / 0</strong></span>
+            <span class="pill-tag">Streak: <strong id="quizStreakText">0</strong></span>
+          </div>
+
+          <div id="quizStage" class="study-stage"></div>
+        </section>
+      </div>
+
+      <!-- VIEW 4: NOTES (WITH EMBEDDED CHECKLIST PER NOTE, EMPTY BY DEFAULT) -->
+      <div id="view-notes" class="view-section hidden">
+        <section class="dark-card" style="margin-bottom:18px;">
+          <h2>Notes</h2>
+          <p class="muted-text">Create notes for any subject or topic (like Math, Science, or RLE Duty) and add checklist items inside any note when you want.</p>
+
+          <form id="createNoteForm" class="inline-form" style="margin-bottom:0;">
+            <input
+              type="text"
+              id="newNoteTitleInput"
+              placeholder="New note title (e.g., Math, Science, RLE Duty)"
+              required
+            />
+            <button type="submit" class="primary-btn">+ Add Note</button>
+          </form>
+        </section>
+
+        <div class="grid-2-wide">
+          <section class="dark-card">
+            <h2>Your Notes</h2>
+            <div id="notesListContainer" class="deck-list"></div>
+          </section>
+
+          <section class="dark-card" id="noteEditorCard">
+            <div id="noteEditorStage"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- VIEW 5: IV DRIP CALCULATOR & LAB / ABG CHEAT SHEETS -->
       <div id="view-clinical" class="view-section hidden">
         <div class="grid-2">
           <section id="ivCalcCard" class="dark-card">
@@ -293,21 +355,9 @@
         </div>
       </div>
 
-      <!-- VIEW 4: RLE CHECKLIST & POMODORO TIMER -->
+      <!-- VIEW 6: POMODORO TIMER & RLE SHIFT TASKS -->
       <div id="view-rle" class="view-section hidden">
         <div class="grid-2">
-          <section id="rleChecklistCard" class="dark-card">
-            <h2>RLE Duty Checklist</h2>
-            <p class="muted-text">Stay organized before and during clinical duty shifts.</p>
-
-            <form id="rleTaskForm" class="inline-form">
-              <input type="text" id="rleTaskInput" placeholder="Add shift task (e.g., Pack stethoscope &amp; penlight)" required />
-              <button type="submit" class="primary-btn">Add</button>
-            </form>
-
-            <ul id="rleTaskList" class="checklist"></ul>
-          </section>
-
           <section id="pomodoroCard" class="dark-card">
             <h2>Pomodoro Focus Timer</h2>
             <p class="muted-text">Focused study sprint followed by a short break.</p>
@@ -328,10 +378,22 @@
               <button type="button" id="timerResetBtn" class="secondary-btn">Reset</button>
             </div>
           </section>
+
+          <section id="rleChecklistCard" class="dark-card">
+            <h2>RLE Shift Tasks</h2>
+            <p class="muted-text">Quick shift reminders alongside your study timer.</p>
+
+            <form id="rleTaskForm" class="inline-form">
+              <input type="text" id="rleTaskInput" placeholder="Add shift task (e.g., Pack stethoscope &amp; penlight)" required />
+              <button type="submit" class="primary-btn">Add</button>
+            </form>
+
+            <ul id="rleTaskList" class="checklist"></ul>
+          </section>
         </div>
       </div>
 
-      <!-- VIEW 5: EVENTS & REMINDERS -->
+      <!-- VIEW 7: EVENTS & REMINDERS -->
       <div id="view-events" class="view-section hidden">
         <section class="dark-card" style="max-width:520px; padding:18px;">
           <h2 style="margin-top:0;">Events &amp; Reminders</h2>
@@ -354,7 +416,7 @@
         </section>
       </div>
 
-      <!-- VIEW 6: ADMIN DASHBOARD (PIN 1121) -->
+      <!-- VIEW 8: ADMIN DASHBOARD (PIN 1121) -->
       <div id="view-admin" class="view-section hidden">
         <section class="dark-card">
           <h2>Admin Progress &amp; Note Control</h2>

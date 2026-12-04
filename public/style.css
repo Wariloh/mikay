@@ -143,6 +143,7 @@ code {
   font-size: 0.78rem;
   color: var(--muted);
   margin-top: 2px;
+  display: block;
 }
 
 .nav-list {
@@ -438,6 +439,7 @@ code {
 }
 
 /* Cards, Forms & Buttons */
+.panel-card,
 .dark-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -446,6 +448,16 @@ code {
   margin-bottom: 18px;
 }
 
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.panel-header h3,
 .dark-card h2 {
   margin: 0 0 6px;
   font-size: 1.18rem;
@@ -457,7 +469,8 @@ code {
   color: #cfe0ff;
 }
 
-.muted-text {
+.muted-text,
+.empty-events-cute {
   color: var(--muted);
   font-size: 0.9rem;
   margin: 0 0 14px;
@@ -693,7 +706,7 @@ button {
   margin: 0;
 }
 
-/* Clinical, RLE & Pomodoro */
+/* Clinical, RLE, Events & Pomodoro */
 .result-box {
   background: #0f1524;
   border: 1px solid var(--border);
@@ -718,6 +731,8 @@ button {
 
 .cheat-list,
 .checklist,
+.checklist-list,
+.events-list,
 .activity-list {
   list-style: none;
   padding: 0;
@@ -729,6 +744,8 @@ button {
 
 .cheat-list li,
 .checklist li,
+.checklist-list li,
+.events-list li,
 .activity-list li {
   background: #0f1524;
   border: 1px solid var(--border);
@@ -738,7 +755,8 @@ button {
   overflow-wrap: anywhere;
 }
 
-.checklist-item {
+.checklist-item,
+.event-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -945,6 +963,7 @@ button {
     padding-inline: 10px;
   }
 
+  .panel-card,
   .dark-card,
   .hero-banner {
     padding: 14px;
@@ -971,5 +990,3 @@ button {
 .hidden {
   display: none !important;
 }
-
-
