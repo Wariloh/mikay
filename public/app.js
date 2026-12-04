@@ -1131,31 +1131,36 @@ function setupDeckCreation() {
 // Events Display (Study Hub Box + Events Tab + Sidebar Next Event)
 function renderHubEvents() {
   const box = document.getElementById("studyHubEventsBox");
-  const container = document.getElementById("hubEventsPreview");
-  const nextEventSub = document.getElementById("sidebarNextEvent");
+  const container = document.getElementById("hubEventsContent") || document.getElementById("hubEventsPreview");
+  const countEl = document.getElementById("hubEventsCount");
+  const nextEventSub = document.getElementById("nextEventLabel") || document.getElementById("sidebarNextEvent");
   const events = getEventsData()
     .slice()
     .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
 
+  if (countEl) {
+    countEl.textContent = String(events.length);
+  }
+
   if (nextEventSub) {
     if (!events.length) {
-      nextEventSub.textContent = "Next Event: None scheduled";
+      nextEventSub.textContent = "No upcoming events";
     } else {
       const first = events[0];
       const days = getDaysUntilEvent(first.date);
       const when =
-        days === 0 ? "Today" : days === 1 ? "Tomorrow" : days > 1 ? `in ${days} days` : first.date || "";
-      nextEventSub.textContent = `Next Event: ${first.title}${when ? ` (${when})` : ""}`;
+        days === 0 ? "Today" : days === 1 ? "Tomorrow" : days > 1 ? `in ${days}d` : first.date || "";
+      nextEventSub.textContent = `${first.title}${when ? ` (${when})` : ""}`;
     }
   }
 
   if (!box && !container) return;
 
   if (!events.length) {
-    if (box) {
-      box.innerHTML = `<p class="empty-events-cute">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
-    } else if (container) {
+    if (container) {
       container.innerHTML = `<p class="empty-events-cute">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
+    } else if (box) {
+      box.innerHTML = `<p class="empty-events-cute">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
     }
     return;
   }
@@ -1188,12 +1193,12 @@ function renderHubEvents() {
     </ul>
   `;
 
-  if (box) box.innerHTML = html;
   if (container) container.innerHTML = html;
+  else if (box) box.innerHTML = html;
 }
 
 function renderEventsTab() {
-  const list = document.getElementById("eventsList");
+  const list = document.getElementById("manageEventsList") || document.getElementById("eventsList");
   if (!list) return;
 
   const events = getEventsData()
@@ -1247,17 +1252,22 @@ function renderEventsTab() {
 }
 
 function setupEventsForm() {
-  document.getElementById("eventForm")?.addEventListener("submit", (e) => {
+  const form = document.getElementById("sidebarAddEventForm") || document.getElementById("eventForm");
+  form?.addEventListener("submit", (e) => {
     e.preventDefault();
-    const titleEl = document.getElementById("eventTitleInput");
-    const dateEl = document.getElementById("eventDateInput");
+    const titleEl = document.getElementById("sidebarEventTitle") || document.getElementById("eventTitleInput");
+    const dateEl = document.getElementById("sidebarEventDate") || document.getElementById("eventDateInput");
+    const leadEl = document.getElementById("sidebarEventLead");
     const timeEl = document.getElementById("eventTimeInput");
     const notesEl = document.getElementById("eventNotesInput");
 
     const title = titleEl?.value.trim() || "";
     const date = dateEl?.value || "";
+    const leadDays = leadEl ? Number(leadEl.value) : 1;
     const time = timeEl?.value || "";
-    const notes = notesEl?.value.trim() || "";
+    const notes =
+      notesEl?.value.trim() ||
+      (leadEl && !Number.isNaN(leadDays) ? `Remind ${leadDays}d before` : "");
 
     if (!title || !date) {
       alert("Please enter an event title and date.");
@@ -1269,6 +1279,7 @@ function setupEventsForm() {
       id: makeEventId(),
       title,
       date,
+      leadDays,
       time,
       notes,
       notifiedToday: false
@@ -1286,14 +1297,19 @@ function setupEventsForm() {
 
 // AssistiveTouch Floating Bell + Recent Uploads + Event Alerts
 function renderAssistiveBellContent() {
-  const alertsContainer = document.getElementById("bellEventAlerts");
-  const uploadsContainer = document.getElementById("bellRecentUploads");
+  const alertsContainer = document.getElementById("bellUpcomingList") || document.getElementById("bellEventAlerts");
+  const uploadsContainer = document.getElementById("bellUploadsList") || document.getElementById("bellRecentUploads");
+  const dot = document.getElementById("assistiveBellDot");
   const badge = document.getElementById("assistiveBellBadge");
 
   const dueEvents = getEventsData().filter((ev) => {
     const days = getDaysUntilEvent(ev.date);
-    return days <= 1;
+    return days <= 5;
   });
+
+  if (dot) {
+    dot.classList.toggle("hidden", dueEvents.length === 0);
+  }
 
   if (badge) {
     if (dueEvents.length > 0) {
@@ -1309,17 +1325,13 @@ function renderAssistiveBellContent() {
     if (!dueEvents.length) {
       alertsContainer.innerHTML = `<p class="muted-text">No urgent event alerts right now.</p>`;
     } else {
-      alertsContainer.innerHTML = `
-        <ul class="bell-list">
-          ${dueEvents
-            .map((ev) => {
-              const days = getDaysUntilEvent(ev.date);
-              const when = days < 0 ? "Past due" : days === 0 ? "Today" : "Tomorrow";
-              return `<li><strong>${escapeHtml(ev.title)}</strong> <span>(${escapeHtml(when)})</span></li>`;
-            })
-            .join("")}
-        </ul>
-      `;
+      alertsContainer.innerHTML = dueEvents
+        .map((ev) => {
+          const days = getDaysUntilEvent(ev.date);
+          const when = days < 0 ? "Past due" : days === 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days}d`;
+          return `<li><strong>${escapeHtml(ev.title)}</strong> <span>(${escapeHtml(when)})</span></li>`;
+        })
+        .join("");
     }
   }
 
@@ -1328,17 +1340,13 @@ function renderAssistiveBellContent() {
     if (!uploads.length) {
       uploadsContainer.innerHTML = `<p class="muted-text">No recent files or decks yet.</p>`;
     } else {
-      uploadsContainer.innerHTML = `
-        <ul class="bell-list">
-          ${uploads
-            .slice(0, 5)
-            .map(
-              (item) =>
-                `<li><strong>${escapeHtml(item.name)}</strong> <span class="muted-text">(${escapeHtml(item.kind)} • ${escapeHtml(item.at || "")})</span></li>`
-            )
-            .join("")}
-        </ul>
-      `;
+      uploadsContainer.innerHTML = uploads
+        .slice(0, 5)
+        .map(
+          (item) =>
+            `<li><strong>${escapeHtml(item.name)}</strong> <span class="muted-text">(${escapeHtml(item.kind)} • ${escapeHtml(item.at || "")})</span></li>`
+        )
+        .join("");
     }
   }
 }
@@ -1350,11 +1358,12 @@ function fireDueEventNotifications() {
 
   for (const ev of events) {
     const days = getDaysUntilEvent(ev.date);
-    if ((days === 0 || days === 1) && ev.lastNotifiedDate !== todayKey) {
+    const lead = typeof ev.leadDays === "number" && !Number.isNaN(ev.leadDays) ? ev.leadDays : 1;
+    if ((days === 0 || (days >= 0 && days <= lead)) && ev.lastNotifiedDate !== todayKey) {
       ev.lastNotifiedDate = todayKey;
       changed = true;
 
-      const label = days === 0 ? "Today" : "Tomorrow";
+      const label = days === 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`;
       const msg = `Mikay Study Hub Reminder (${label}): ${ev.title}`;
 
       if ("Notification" in window && Notification.permission === "granted") {
@@ -1377,7 +1386,8 @@ function fireDueEventNotifications() {
 function setupAssistiveBellDragAndClick() {
   const btn = document.getElementById("assistiveBellBtn");
   const popover = document.getElementById("assistiveBellPopover");
-  const closeBtn = document.getElementById("closeBellPopoverBtn");
+  const closeBtn = document.getElementById("bellCloseBtn") || document.getElementById("closeBellPopoverBtn");
+  const enablePushBtn = document.getElementById("bellEnablePushBtn");
   const goEventsBtn = document.getElementById("bellOpenEventsBtn");
   if (!btn) return;
 
@@ -1449,7 +1459,7 @@ function setupAssistiveBellDragAndClick() {
     btn.style.top = `${nextTop}px`;
     btn.style.right = "auto";
     btn.style.bottom = "auto";
-    if (popover && !popover.hidden) {
+    if (popover && !popover.classList.contains("hidden")) {
       positionPopoverNearBell();
     }
   };
@@ -1469,9 +1479,9 @@ function setupAssistiveBellDragAndClick() {
     }
 
     if (popover) {
-      const willOpen = popover.hidden;
+      const willOpen = popover.classList.contains("hidden");
       renderAssistiveBellContent();
-      popover.hidden = !willOpen;
+      popover.classList.toggle("hidden", !willOpen);
       if (willOpen) {
         positionPopoverNearBell();
         if ("Notification" in window && Notification.permission === "default") {
@@ -1485,19 +1495,27 @@ function setupAssistiveBellDragAndClick() {
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
 
+  enablePushBtn?.addEventListener("click", () => {
+    if ("Notification" in window) {
+      Notification.requestPermission().then((perm) => {
+        if (perm === "granted") fireDueEventNotifications();
+      }).catch(() => {});
+    }
+  });
+
   closeBtn?.addEventListener("click", () => {
-    if (popover) popover.hidden = true;
+    if (popover) popover.classList.add("hidden");
   });
 
   goEventsBtn?.addEventListener("click", () => {
-    if (popover) popover.hidden = true;
+    if (popover) popover.classList.add("hidden");
     switchView("events");
   });
 
   document.addEventListener("click", (e) => {
-    if (!popover || popover.hidden) return;
+    if (!popover || popover.classList.contains("hidden")) return;
     if (!popover.contains(e.target) && !btn.contains(e.target)) {
-      popover.hidden = true;
+      popover.classList.add("hidden");
     }
   });
 }
@@ -1529,9 +1547,39 @@ function initApp() {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
 
+  document.querySelectorAll(".tool-card[data-jump-view]").forEach((cardBtn) => {
+    cardBtn.addEventListener("click", () => {
+      const targetView = cardBtn.dataset.jumpView;
+      const focusTarget = cardBtn.dataset.focus;
+      if (!targetView) return;
+
+      switchView(targetView);
+
+      if (targetView === "decks") {
+        if (focusTarget === "create") {
+          openCreateDeckPanel();
+        } else {
+          renderStudyTab();
+        }
+      } else if (targetView === "clinical") {
+        const elId = focusTarget === "labs" ? "labsCheatCard" : "ivCalcCard";
+        document.getElementById(elId)?.scrollIntoView({ behavior: "smooth" });
+      } else if (targetView === "rle") {
+        const elId = focusTarget === "timer" ? "pomodoroCard" : "rleChecklistCard";
+        document.getElementById(elId)?.scrollIntoView({ behavior: "smooth" });
+      }
+    });
+  });
+
+  document.getElementById("menuToggleBtn")?.addEventListener("click", openSidebar);
   document.getElementById("openSidebarBtn")?.addEventListener("click", openSidebar);
   document.getElementById("closeSidebarBtn")?.addEventListener("click", closeSidebar);
   document.getElementById("sidebarBackdrop")?.addEventListener("click", closeSidebar);
+
+  document.getElementById("heroCreateBtn")?.addEventListener("click", () => {
+    switchView("hub");
+    openCreateDeckPanel();
+  });
 
   document.getElementById("heroCreateSetBtn")?.addEventListener("click", () => {
     switchView("hub");
@@ -1543,6 +1591,24 @@ function initApp() {
     cardIndex = 0;
     isCardFlipped = false;
     switchView("decks");
+  });
+
+  document.getElementById("viewAllDecksBtn")?.addEventListener("click", () => {
+    if (!activeDeckId && state.decks[0]) activeDeckId = state.decks[0].id;
+    cardIndex = 0;
+    isCardFlipped = false;
+    switchView("decks");
+    renderStudyTab();
+  });
+
+  document.getElementById("backToCreateBtn")?.addEventListener("click", () => {
+    switchView("hub");
+    openCreateDeckPanel();
+  });
+
+  document.getElementById("hubGoRleBtn")?.addEventListener("click", () => {
+    switchView("rle");
+    document.getElementById("rleChecklistCard")?.scrollIntoView({ behavior: "smooth" });
   });
 
   document.getElementById("openDecksFromPomodoroBtn")?.addEventListener("click", () => {
