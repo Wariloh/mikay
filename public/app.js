@@ -421,37 +421,55 @@ async function hydrateFromServer() {
     const res = await fetch("/api/state");
     if (!res.ok) return;
     const remote = await res.json();
+
     if (remote.loveNote) state.loveNote = remote.loveNote;
-    if (typeof remote.examDate === "string" && remote.examDate) state.examDate = remote.examDate;
-    if (Array.isArray(remote.decks) && remote.decks.length > 0) {
-      state.decks = remote.decks;
+    if (typeof remote.examDate === "string") state.examDate = remote.examDate;
+
+    if (Array.isArray(remote.decks)) {
+      state.decks = remote.decks.length > 0 ? remote.decks : state.decks;
       if (!activeDeckId || !state.decks.some((d) => d.id === activeDeckId)) {
         activeDeckId = state.decks[0]?.id || null;
       }
     }
-    if (Array.isArray(remote.notes) && remote.notes.length > 0) {
-      state.notes = mergeNotesPreservingLocal(remote.notes, state.notes);
+
+    if (Array.isArray(remote.notes)) {
+      state.notes =
+        remote.notes.length > 0 || remote.lastSyncedAt
+          ? mergeNotesPreservingLocal(remote.notes, state.notes)
+          : state.notes;
     }
+
     if (Array.isArray(remote.dutyTasks) && remote.dutyTasks.length > 0) {
       state.dutyTasks = normalizeDutyTasks(remote.dutyTasks);
-    } else if (!Array.isArray(state.dutyTasks) || state.dutyTasks.length === 0) {
-      state.dutyTasks = DEFAULT_RLE_TASKS.map((t) => ({ ...t }));
     }
-    const cleanRemoteEvents = sanitizeEventsList(remote.events);
-    if (cleanRemoteEvents.length > 0) {
-      state.events = cleanRemoteEvents;
+
+    if (Array.isArray(remote.events)) {
+      const cleanRemoteEvents = sanitizeEventsList(remote.events);
+      if (cleanRemoteEvents.length > 0 || remote.lastSyncedAt) {
+        state.events = cleanRemoteEvents;
+      }
     }
+
     if (remote.progress && typeof remote.progress === "object") {
       state.progress = {
-        streakDays: Array.isArray(remote.progress.streakDays) ? remote.progress.streakDays : state.progress.streakDays,
-        totalReviews: Number(remote.progress.totalReviews) || state.progress.totalReviews,
-        cards: remote.progress.cards && typeof remote.progress.cards === "object" ? remote.progress.cards : state.progress.cards,
-        recentLogs: Array.isArray(remote.progress.recentLogs) ? remote.progress.recentLogs : state.progress.recentLogs
+        streakDays: Array.isArray(remote.progress.streakDays)
+          ? remote.progress.streakDays
+          : state.progress.streakDays,
+        totalReviews: Number(remote.progress.totalReviews) || 0,
+        cards:
+          remote.progress.cards && typeof remote.progress.cards === "object"
+            ? remote.progress.cards
+            : state.progress.cards,
+        recentLogs: Array.isArray(remote.progress.recentLogs)
+          ? remote.progress.recentLogs
+          : state.progress.recentLogs
       };
     }
+
     if (remote.lastSyncedAt) state.lastSyncedAt = remote.lastSyncedAt;
     saveLocalState();
     renderAll();
+
     if (syncQueue.length > 0) {
       await flushSyncQueue();
     }
@@ -2344,7 +2362,22 @@ function initApp() {
   renderAll();
 
   window.addEventListener("beforeunload", () => {
-    flushPendingNoteSync();
+    captureActiveEditorFields();
+    saveLocalState();
+    if (navigator.onLine && typeof navigator.sendBeacon === "function") {
+      const payload = JSON.stringify({
+        events: syncQueue,
+        snapshot: {
+          decks: state.decks,
+          notes: state.notes,
+          dutyTasks: state.dutyTasks,
+          examDate: state.examDate,
+          events: getEventsData()
+        }
+      });
+      const blob = new Blob([payload], { type: "application/json" });
+      navigator.sendBeacon("/api/sync", blob);
+    }
   });
 
   window.addEventListener("online", () => {
