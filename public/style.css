@@ -879,18 +879,20 @@ button {
   margin-top: 18px;
 }
 
-/* Floating Bell (Android & Desktop safe) */
+/* Floating Bell (Bottom-right safe & draggable) */
 .assistive-bell-btn {
   position: fixed;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  width: 54px;
-  height: 54px;
+  left: auto;
+  top: auto;
+  right: calc(20px + env(safe-area-inset-right));
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  width: 52px;
+  height: 52px;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   background: rgba(24, 32, 48, 0.96);
   color: #fff;
-  font-size: 1.35rem;
+  font-size: 1.3rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -905,8 +907,8 @@ button {
 
 .assistive-bell-dot {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 7px;
+  right: 7px;
   width: 10px;
   height: 10px;
   border-radius: 50%;
@@ -915,11 +917,11 @@ button {
 
 .assistive-bell-popover {
   position: fixed;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: calc(84px + env(safe-area-inset-bottom));
+  right: calc(20px + env(safe-area-inset-right));
+  bottom: calc(86px + env(safe-area-inset-bottom));
   width: 310px;
-  max-width: calc(100vw - 32px);
-  max-height: 65dvh;
+  max-width: calc(100vw - 40px);
+  max-height: 62dvh;
   overflow-y: auto;
   z-index: 2147483641;
   padding: 14px;

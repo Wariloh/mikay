@@ -1,7 +1,7 @@
 const STORAGE_STATE_KEY = "rn_hub_local_state_v1";
 const STORAGE_QUEUE_KEY = "rn_hub_sync_queue_v1";
 const RECENT_UPLOADS_KEY = "mikay_recent_uploads_v1";
-const BELL_POS_KEY = "mikay_bell_pos_v1";
+const BELL_POS_KEY = "mikay_bell_pos_v3";
 
 const CUTE_EMPTY_EVENTS_MSG =
   "Nothing going on right now—cozy calm before the storm, Mikay! Take a little breather. ✨🌸";
@@ -43,13 +43,22 @@ const DEFAULT_RLE_TASKS = [
   { id: "rle-3", text: "Review assigned patients' diagnoses and medications", done: false }
 ];
 
+function sanitizeEventsList(rawEvents) {
+  if (!Array.isArray(rawEvents)) return [];
+  return rawEvents.filter((ev) => {
+    if (!ev || typeof ev !== "object") return false;
+    const title = String(ev.title || "").trim().toLowerCase();
+    return title && !title.includes("thesis proposal");
+  });
+}
+
 function createDefaultState() {
   return {
     loveNote: DEFAULT_NOTE,
     examDate: "",
     decks: [SAMPLE_DECK],
     notes: [],
-    dutyTasks: DEFAULT_RLE_TASKS,
+    dutyTasks: DEFAULT_RLE_TASKS.map((t) => ({ ...t })),
     events: [],
     progress: {
       streakDays: [],
@@ -83,6 +92,17 @@ function normalizeNotes(rawNotes) {
     }));
 }
 
+function normalizeDutyTasks(rawTasks) {
+  if (!Array.isArray(rawTasks)) return DEFAULT_RLE_TASKS.map((t) => ({ ...t }));
+  return rawTasks
+    .filter((t) => t && typeof t === "object" && String(t.text || "").trim())
+    .map((t, idx) => ({
+      id: String(t.id || `rle-${Date.now()}-${idx}`),
+      text: String(t.text).trim(),
+      done: Boolean(t.done)
+    }));
+}
+
 function loadLocalState() {
   try {
     const raw = localStorage.getItem(STORAGE_STATE_KEY);
@@ -90,13 +110,17 @@ function loadLocalState() {
     const parsed = JSON.parse(raw);
     const base = createDefaultState();
     const parsedDecks = Array.isArray(parsed.decks) && parsed.decks.length ? parsed.decks : base.decks;
-    return {
+    const parsedTasks = Array.isArray(parsed.dutyTasks) && parsed.dutyTasks.length
+      ? normalizeDutyTasks(parsed.dutyTasks)
+      : base.dutyTasks;
+
+    const cleaned = {
       ...base,
       ...parsed,
       decks: parsedDecks,
       notes: normalizeNotes(parsed.notes),
-      dutyTasks: Array.isArray(parsed.dutyTasks) ? parsed.dutyTasks : base.dutyTasks,
-      events: Array.isArray(parsed.events) ? parsed.events : [],
+      dutyTasks: parsedTasks,
+      events: sanitizeEventsList(parsed.events),
       progress: {
         ...base.progress,
         ...(parsed.progress || {}),
@@ -105,12 +129,15 @@ function loadLocalState() {
         recentLogs: Array.isArray(parsed.progress?.recentLogs) ? parsed.progress.recentLogs : []
       }
     };
+    localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(cleaned));
+    return cleaned;
   } catch {
     return createDefaultState();
   }
 }
 
 function saveLocalState() {
+  state.events = sanitizeEventsList(state.events);
   localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(state));
 }
 
@@ -184,11 +211,11 @@ function getDaysUntilEvent(dateStr) {
 }
 
 function getEventsData() {
-  return Array.isArray(state.events) ? state.events : [];
+  return sanitizeEventsList(state.events);
 }
 
 function setEventsData(next) {
-  state.events = next;
+  state.events = sanitizeEventsList(next);
 }
 
 function saveAndSyncEvents() {
@@ -279,7 +306,7 @@ async function flushSyncQueue() {
           notes: state.notes,
           dutyTasks: state.dutyTasks,
           examDate: state.examDate,
-          events: state.events || []
+          events: getEventsData()
         }
       })
     });
@@ -321,17 +348,20 @@ async function hydrateFromServer() {
         activeDeckId = state.decks[0]?.id || null;
       }
     }
-    if (Array.isArray(remote.notes)) {
+    if (Array.isArray(remote.notes) && remote.notes.length > 0) {
       state.notes = normalizeNotes(remote.notes);
       if (!activeNoteId || !state.notes.some((n) => n.id === activeNoteId)) {
         activeNoteId = state.notes[0]?.id || null;
       }
     }
-    if (Array.isArray(remote.dutyTasks)) {
-      state.dutyTasks = remote.dutyTasks;
+    if (Array.isArray(remote.dutyTasks) && remote.dutyTasks.length > 0) {
+      state.dutyTasks = normalizeDutyTasks(remote.dutyTasks);
+    } else if (!Array.isArray(state.dutyTasks) || state.dutyTasks.length === 0) {
+      state.dutyTasks = DEFAULT_RLE_TASKS.map((t) => ({ ...t }));
     }
-    if (Array.isArray(remote.events) && remote.events.length > 0) {
-      state.events = remote.events;
+    const cleanRemoteEvents = sanitizeEventsList(remote.events);
+    if (cleanRemoteEvents.length > 0) {
+      state.events = cleanRemoteEvents;
     }
     if (remote.progress && typeof remote.progress === "object") {
       state.progress = {
@@ -368,6 +398,8 @@ function switchView(viewName) {
     renderQuickQuiz();
   } else if (viewName === "notes") {
     renderNotesView();
+  } else if (viewName === "events") {
+    renderEventsTab();
   }
   renderHubEvents();
   renderAssistiveBellContent();
@@ -1207,6 +1239,11 @@ function renderRleTasks() {
   const list = document.getElementById("rleTaskList");
   if (!list) return;
 
+  if (!Array.isArray(state.dutyTasks) || state.dutyTasks.length === 0) {
+    state.dutyTasks = DEFAULT_RLE_TASKS.map((t) => ({ ...t }));
+    saveLocalState();
+  }
+
   list.innerHTML = state.dutyTasks
     .map(
       (task) => `
@@ -1268,8 +1305,8 @@ function renderHubRlePreview() {
   if (!container) return;
 
   if (!Array.isArray(state.dutyTasks) || state.dutyTasks.length === 0) {
-    container.innerHTML = `<p class="muted-text">No RLE tasks yet! All clear for now 🌸🩺</p>`;
-    return;
+    state.dutyTasks = DEFAULT_RLE_TASKS.map((t) => ({ ...t }));
+    saveLocalState();
   }
 
   container.innerHTML = `
@@ -1603,82 +1640,42 @@ function setupDeckCreation() {
   });
 }
 
-// Events Display (Study Hub Box + Events Tab + Sidebar Next Event)
-function renderHubEvents() {
-  const box = document.getElementById("studyHubEventsBox");
-  const container = document.getElementById("hubEventsContent") || document.getElementById("hubEventsPreview");
-  const countEl = document.getElementById("hubEventsCount");
-  const nextEventSub = document.getElementById("nextEventLabel") || document.getElementById("sidebarNextEvent");
-  const events = getEventsData()
+// Events Display (Sidebar Next Event + Events Tab)
+function getSortedUpcomingEvents() {
+  return getEventsData()
     .slice()
-    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    .sort((a, b) => {
+      const da = getDaysUntilEvent(a.date);
+      const db = getDaysUntilEvent(b.date);
+      const aPast = da < 0 ? 1 : 0;
+      const bPast = db < 0 ? 1 : 0;
+      if (aPast !== bPast) return aPast - bPast;
+      return (a.date || "").localeCompare(b.date || "");
+    });
+}
 
-  if (countEl) {
-    countEl.textContent = String(events.length);
-  }
+function renderHubEvents() {
+  const nextEventSub = document.getElementById("nextEventLabel") || document.getElementById("sidebarNextEvent");
+  const events = getSortedUpcomingEvents();
 
   if (nextEventSub) {
     if (!events.length) {
-      nextEventSub.textContent = "No upcoming events";
+      nextEventSub.textContent = "Study Hub";
     } else {
-      const first = events[0];
-      const days = getDaysUntilEvent(first.date);
+      const nextItem = events.find((ev) => getDaysUntilEvent(ev.date) >= 0) || events[0];
+      const days = getDaysUntilEvent(nextItem.date);
       const when =
-        days === 0 ? "Today" : days === 1 ? "Tomorrow" : days > 1 ? `in ${days}d` : first.date || "";
-      nextEventSub.textContent = `${first.title}${when ? ` (${when})` : ""}`;
+        days === 0 ? "Today" : days === 1 ? "Tomorrow" : days > 1 ? `in ${days}d` : nextItem.date || "";
+      nextEventSub.textContent = `${nextItem.title}${when ? ` (${when})` : ""}`;
     }
   }
-
-  if (!box && !container) return;
-
-  if (!events.length) {
-    if (container) {
-      container.innerHTML = `<p class="empty-events-cute">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
-    } else if (box) {
-      box.innerHTML = `<p class="empty-events-cute">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
-    }
-    return;
-  }
-
-  const html = `
-    <ul class="events-list compact">
-      ${events
-        .slice(0, 4)
-        .map((ev) => {
-          const days = getDaysUntilEvent(ev.date);
-          const badge =
-            days === 0
-              ? "Today"
-              : days === 1
-              ? "Tomorrow"
-              : days > 1
-              ? `In ${days}d`
-              : "Past";
-          return `
-            <li class="event-item">
-              <div>
-                <strong>${escapeHtml(ev.title)}</strong>
-                <div class="muted-text">${escapeHtml(ev.date || "")}${ev.notes ? ` • ${escapeHtml(ev.notes)}` : ""}</div>
-              </div>
-              <span class="pill-tag">${escapeHtml(badge)}</span>
-            </li>
-          `;
-        })
-        .join("")}
-    </ul>
-  `;
-
-  if (container) container.innerHTML = html;
-  else if (box) box.innerHTML = html;
 }
 
 function renderEventsTab() {
   const list = document.getElementById("manageEventsList") || document.getElementById("eventsList");
   if (!list) return;
 
-  const events = getEventsData()
-    .slice()
-    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  const events = getSortedUpcomingEvents();
 
   if (!events.length) {
     list.innerHTML = `<p class="empty-events-cute">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
@@ -1777,9 +1774,9 @@ function renderAssistiveBellContent() {
   const dot = document.getElementById("assistiveBellDot");
   const badge = document.getElementById("assistiveBellBadge");
 
-  const dueEvents = getEventsData().filter((ev) => {
+  const dueEvents = getSortedUpcomingEvents().filter((ev) => {
     const days = getDaysUntilEvent(ev.date);
-    return days <= 5;
+    return days <= 7;
   });
 
   if (dot) {
@@ -1859,15 +1856,16 @@ function fireDueEventNotifications() {
 }
 
 function clampBellPosition(left, top, btn) {
-  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
-  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-  const w = btn.offsetWidth || 54;
-  const h = btn.offsetHeight || 54;
-  const maxLeft = Math.max(8, vw - w - 8);
-  const maxTop = Math.max(8, vh - h - 8);
+  const vw = window.visualViewport ? window.visualViewport.width : document.documentElement.clientWidth || window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : document.documentElement.clientHeight || window.innerHeight;
+  const w = btn.offsetWidth || 52;
+  const h = btn.offsetHeight || 52;
+  const pad = 16;
+  const maxLeft = Math.max(pad, vw - w - pad);
+  const maxTop = Math.max(pad, vh - h - pad);
   return {
-    left: Math.min(Math.max(8, left), maxLeft),
-    top: Math.min(Math.max(8, top), maxTop)
+    left: Math.min(Math.max(pad, left), maxLeft),
+    top: Math.min(Math.max(pad, top), maxTop)
   };
 }
 
@@ -1879,9 +1877,24 @@ function setupAssistiveBellDragAndClick() {
   const goEventsBtn = document.getElementById("bellOpenEventsBtn");
   if (!btn) return;
 
+  const placeDefaultBell = () => {
+    const vw = window.visualViewport ? window.visualViewport.width : document.documentElement.clientWidth || window.innerWidth;
+    const vh = window.visualViewport ? window.visualViewport.height : document.documentElement.clientHeight || window.innerHeight;
+    const w = btn.offsetWidth || 52;
+    const h = btn.offsetHeight || 52;
+    const clamped = clampBellPosition(vw - w - 20, vh - h - 24, btn);
+    btn.style.left = `${clamped.left}px`;
+    btn.style.top = `${clamped.top}px`;
+    btn.style.right = "auto";
+    btn.style.bottom = "auto";
+  };
+
   const ensureBellInBounds = () => {
     const rect = btn.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+    if (!rect.width || !rect.height) {
+      placeDefaultBell();
+      return;
+    }
     const clamped = clampBellPosition(rect.left, rect.top, btn);
     btn.style.left = `${clamped.left}px`;
     btn.style.top = `${clamped.top}px`;
@@ -1898,27 +1911,29 @@ function setupAssistiveBellDragAndClick() {
       btn.style.right = "auto";
       btn.style.bottom = "auto";
     } else {
-      ensureBellInBounds();
+      placeDefaultBell();
     }
   } catch {
-    ensureBellInBounds();
+    placeDefaultBell();
   }
+
+  requestAnimationFrame(ensureBellInBounds);
 
   const positionPopoverNearBell = () => {
     if (!popover) return;
-    const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
-    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const vw = window.visualViewport ? window.visualViewport.width : document.documentElement.clientWidth || window.innerWidth;
+    const vh = window.visualViewport ? window.visualViewport.height : document.documentElement.clientHeight || window.innerHeight;
     const rect = btn.getBoundingClientRect();
-    const popWidth = Math.min(310, vw - 24);
-    const popHeight = Math.min(260, vh - 24);
+    const popWidth = Math.min(310, vw - 32);
+    const popHeight = Math.min(260, vh - 32);
     const left = Math.min(
-      Math.max(12, rect.left + rect.width / 2 - popWidth / 2),
-      Math.max(12, vw - popWidth - 12)
+      Math.max(16, rect.left + rect.width / 2 - popWidth / 2),
+      Math.max(16, vw - popWidth - 16)
     );
     const top =
-      rect.top > popHeight + 20
-        ? Math.max(12, rect.top - popHeight - 10)
-        : Math.min(Math.max(12, vh - popHeight - 12), rect.bottom + 10);
+      rect.top > popHeight + 24
+        ? Math.max(16, rect.top - popHeight - 12)
+        : Math.min(Math.max(16, vh - popHeight - 16), rect.bottom + 12);
     popover.style.width = `${popWidth}px`;
     popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
@@ -1979,9 +1994,10 @@ function setupAssistiveBellDragAndClick() {
 
     if (moved) {
       const rect = btn.getBoundingClientRect();
+      const clamped = clampBellPosition(rect.left, rect.top, btn);
       localStorage.setItem(
         BELL_POS_KEY,
-        JSON.stringify({ left: Math.round(rect.left), top: Math.round(rect.top) })
+        JSON.stringify({ left: Math.round(clamped.left), top: Math.round(clamped.top) })
       );
       return;
     }
