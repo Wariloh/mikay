@@ -8,6 +8,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const ADMIN_PIN = process.env.ADMIN_PIN || '1121';
 const DATABASE_URL = process.env.DATABASE_URL || '';
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'hub-data.json');
@@ -36,7 +37,7 @@ function normalizeState(raw) {
     examDate: typeof parsed.examDate === 'string' ? parsed.examDate : '',
     decks: Array.isArray(parsed.decks) ? parsed.decks : [],
     dutyTasks: Array.isArray(parsed.dutyTasks) ? parsed.dutyTasks : [],
-    events: Array.isArray(parsed.events) ? parsed.events : [],  
+    events: Array.isArray(parsed.events) ? parsed.events : [],
     progress: {
       streakDays: Array.isArray(prog.streakDays) ? prog.streakDays : [],
       totalReviews: Number(prog.totalReviews) || 0,
@@ -91,6 +92,7 @@ async function readState() {
     return normalizeState(defaultState);
   }
 }
+
 function sanitizeForPgJson(jsonStr) {
   return jsonStr
     .replace(/\\u0000/g, '')
@@ -98,7 +100,6 @@ function sanitizeForPgJson(jsonStr) {
 }
 
 async function writeState(data) {
-
   const clean = normalizeState(data);
   if (pool) {
     await pool.query(
@@ -116,6 +117,69 @@ async function writeState(data) {
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+app.post('/api/generate-cards', async (req, res) => {
+  try {
+    if (!GEMINI_API_KEY) {
+      return res.status(503).json({ ok: false, message: 'GEMINI_API_KEY is not configured' });
+    }
+
+    const text = String(req.body?.text || '').slice(0, 20000).trim();
+    const limit = Math.min(50, Math.max(5, Number(req.body?.limit) || 20));
+    if (!text) {
+      return res.status(400).json({ ok: false, message: 'Reviewer text is required' });
+    }
+
+    const model = 'gemini-3.8-flash';
+    const prompt = [
+      `Create up to ${limit} simple, clear study flashcards from the notes below.`,
+      `Keep each "front" concise (a term, concept, or direct question) and each "back" clear and accurate.`,
+      `Skip headers, page numbers, and filler. Return ONLY a JSON array of {"front":"...","back":"..."} items.`,
+      `Notes:\n${text}`
+    ].join('\n\n');
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': GEMINI_API_KEY
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.2
+          }
+        })
+      }
+    );
+
+    if (!response.ok) {
+      const details = await response.text();
+      return res.status(response.status).json({ ok: false, message: 'Gemini API error', details });
+    }
+
+    const data = await response.json();
+    const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+    const parsed = JSON.parse(rawJson);
+
+    const cards = (Array.isArray(parsed) ? parsed : [])
+      .map((item, idx) => ({
+        id: `fc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        front: String(item?.front || '').trim(),
+        back: String(item?.back || '').trim()
+      }))
+      .filter((c) => c.front && c.back)
+      .slice(0, limit);
+
+    return res.json({ ok: true, cards });
+  } catch (err) {
+    console.error('POST /api/generate-cards error:', err);
+    return res.status(500).json({ ok: false, message: 'Failed to generate flashcards' });
+  }
+});
 
 app.get('/api/state', async (req, res) => {
   try {
