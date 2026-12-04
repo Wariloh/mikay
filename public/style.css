@@ -397,8 +397,7 @@ code {
   gap: 14px;
 }
 
-.deck-tile,
-.new-set-tile {
+.deck-tile {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -414,18 +413,9 @@ code {
   transition: border-color 0.15s ease, transform 0.14s ease;
 }
 
-.deck-tile:hover,
-.new-set-tile:hover {
+.deck-tile:hover {
   border-color: var(--accent-blue);
   transform: translateY(-2px);
-}
-
-.new-set-tile {
-  align-items: center;
-  justify-content: center;
-  border-style: dashed;
-  color: var(--muted);
-  font-weight: 600;
 }
 
 .deck-tile-title {
@@ -684,6 +674,255 @@ button {
 .deck-select-btn.active {
   border-color: var(--accent-blue);
   background: var(--bg-card-soft);
+}
+
+/* Apple Notes-style List & Sheet */
+.notes-title-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.note-row-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #0f1524;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.note-row-card:hover {
+  border-color: var(--accent-blue);
+  background: #131c30;
+}
+
+.note-row-open-btn {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 2px 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.note-row-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.note-row-sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.apple-note-sheet {
+  background: #121826;
+  border: 1px solid #2b3856;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  margin-bottom: 18px;
+}
+
+.apple-note-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #172033;
+  border-bottom: 1px solid #25304a;
+}
+
+.apple-top-btn {
+  border: none;
+  background: transparent;
+  color: #f5b942;
+  font-size: 0.98rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: 8px;
+  min-height: 36px;
+}
+
+.apple-top-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.apple-top-btn.primary {
+  font-weight: 700;
+}
+
+.apple-note-meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.apple-note-paper {
+  padding: 20px 18px 24px;
+  background: #101624;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.apple-note-title-input {
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text);
+  min-height: 40px;
+}
+
+.apple-note-title-input:focus {
+  outline: none;
+  border-bottom: 1px solid rgba(245, 185, 66, 0.45);
+}
+
+.note-blocks-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.note-block-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.note-text-block {
+  flex: 1;
+  min-height: 78px;
+  background: #151d30;
+  border: 1px solid #23304c;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.98rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.note-checklist-block {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #162036;
+  border: 1px solid rgba(245, 185, 66, 0.28);
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+
+.note-checklist-block input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  min-height: 19px;
+  accent-color: #f5b942;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.note-checklist-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  min-height: 36px;
+  font-size: 0.96rem;
+  color: var(--text);
+}
+
+.note-checklist-input:focus {
+  outline: none;
+}
+
+.note-checklist-input.checked {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.note-block-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.note-mini-icon-btn {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #172033;
+  color: var(--muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.note-mini-icon-btn:hover {
+  color: var(--text);
+  border-color: var(--accent-blue);
+}
+
+.apple-note-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #172033;
+  border-top: 1px solid #25304a;
+}
+
+.apple-tool-btn {
+  flex: 1;
+  min-height: 40px;
+  border: 1px solid #293754;
+  background: #111827;
+  color: #f5b942;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.apple-tool-btn:hover {
+  background: #1b253b;
+}
+
+.apple-tool-btn.danger {
+  color: #ff8ca3;
+  flex: 0 0 auto;
+  padding: 0 12px;
+}
+
+.aa-glyph {
+  font-style: italic;
+  font-weight: 700;
 }
 
 .flashcard-box {
@@ -1050,14 +1289,6 @@ button {
   .timer-readout {
     font-size: 2.15rem;
   }
-}
-
-#createDeckPanel {
-  display: none;
-}
-
-#createDeckPanel.open {
-  display: block;
 }
 
 .hidden {

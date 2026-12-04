@@ -192,7 +192,7 @@
           <section class="dark-card">
             <div class="row-between">
               <h2>Your Decks</h2>
-              <button type="button" id="backToCreateBtn" class="mini-btn">Study View</button>
+              <button type="button" id="backToCreateBtn" class="mini-btn">Study Hub</button>
             </div>
             <div id="deckListContainer" class="deck-list"></div>
           </section>
@@ -235,33 +235,64 @@
         </section>
       </div>
 
-      <!-- VIEW 4: NOTES (WITH EMBEDDED CHECKLIST PER NOTE) -->
+      <!-- VIEW 4: NOTES (APPLE NOTES-STYLE LIST + INLINE CHECKLIST BLOCKS) -->
       <div id="view-notes" class="view-section hidden">
-        <section class="dark-card" style="margin-bottom:18px;">
+        <section class="dark-card notes-creator-card">
           <h2>Notes</h2>
-          <p class="muted-text">Create notes for any subject or topic (like Math, Science, or RLE Duty) and add checklist items inside any note when you want.</p>
+          <p class="muted-text">Create a note title to add it to your list, then tap any note to write and insert checklists in between your notes.</p>
 
           <form id="createNoteForm" class="inline-form" style="margin-bottom:0;">
             <input
               type="text"
               id="newNoteTitleInput"
-              placeholder="New note title (e.g., Math, Science, RLE Duty)"
+              placeholder="New note title (e.g., Pharmacology Review, RLE Checklist)"
               required
             />
             <button type="submit" id="addNoteBtn" class="primary-btn">+ Add Note</button>
           </form>
         </section>
 
-        <div class="grid-2-wide">
-          <section class="dark-card">
-            <h2>Your Notes</h2>
-            <div id="notesListContainer" class="deck-list"></div>
-          </section>
+        <section class="dark-card notes-list-card" id="notesListSection">
+          <div class="row-between">
+            <h2 style="margin:0;">Your Notes</h2>
+            <span id="notesCountPill" class="pill-tag">0 notes</span>
+          </div>
+          <div id="notesListContainer" class="notes-title-list"></div>
+        </section>
 
-          <section class="dark-card" id="noteEditorCard">
-            <div id="noteEditorStage"></div>
-          </section>
-        </div>
+        <!-- APPLE NOTES-STYLE SHEET EDITOR -->
+        <section id="noteSheetModal" class="apple-note-sheet hidden" aria-label="Note Editor">
+          <div class="apple-note-topbar">
+            <button type="button" id="noteBackListBtn" class="apple-top-btn">‹ Notes</button>
+            <div id="noteSheetMeta" class="apple-note-meta">Note</div>
+            <button type="button" id="noteDoneBtn" class="apple-top-btn primary">Done</button>
+          </div>
+
+          <div class="apple-note-paper">
+            <input
+              type="text"
+              id="noteSheetTitleInput"
+              class="apple-note-title-input"
+              placeholder="Note Title"
+            />
+            <div id="noteBlocksContainer" class="note-blocks-container"></div>
+          </div>
+
+          <div class="apple-note-toolbar">
+            <button type="button" id="insertTextBlockBtn" class="apple-tool-btn" title="Add text section">
+              <span class="aa-glyph">Aa</span>
+              <span>Text</span>
+            </button>
+            <button type="button" id="insertChecklistBlockBtn" class="apple-tool-btn" title="Insert checklist item">
+              <span>☑</span>
+              <span>Checklist</span>
+            </button>
+            <button type="button" id="deleteCurrentNoteSheetBtn" class="apple-tool-btn danger" title="Delete this note">
+              <span>🗑</span>
+              <span>Delete</span>
+            </button>
+          </div>
+        </section>
       </div>
 
       <!-- VIEW 5: IV DRIP CALCULATOR & LAB / ABG CHEAT SHEETS -->

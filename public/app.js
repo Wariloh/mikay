@@ -70,6 +70,59 @@ function createDefaultState() {
   };
 }
 
+function makeBlockId(prefix = "blk") {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function normalizeNoteBlocks(note) {
+  if (Array.isArray(note.blocks) && note.blocks.length > 0) {
+    return note.blocks.map((b, i) => {
+      if (b && b.type === "checklist") {
+        return {
+          id: String(b.id || makeBlockId(`chk-${i}`)),
+          type: "checklist",
+          text: String(b.text || ""),
+          done: Boolean(b.done)
+        };
+      }
+      return {
+        id: String(b?.id || makeBlockId(`txt-${i}`)),
+        type: "text",
+        text: String(b?.text || "")
+      };
+    });
+  }
+
+  const migrated = [];
+  if (typeof note.body === "string" && note.body.trim().length > 0) {
+    migrated.push({
+      id: makeBlockId("txt"),
+      type: "text",
+      text: note.body
+    });
+  }
+  if (Array.isArray(note.checklist)) {
+    note.checklist.forEach((item, idx) => {
+      if (item && String(item.text || "").trim()) {
+        migrated.push({
+          id: String(item.id || makeBlockId(`chk-${idx}`)),
+          type: "checklist",
+          text: String(item.text),
+          done: Boolean(item.done)
+        });
+      }
+    });
+  }
+  if (!migrated.length) {
+    migrated.push({
+      id: makeBlockId("txt"),
+      type: "text",
+      text: ""
+    });
+  }
+  return migrated;
+}
+
 function normalizeNotes(rawNotes) {
   if (!Array.isArray(rawNotes)) return [];
   return rawNotes
@@ -77,17 +130,7 @@ function normalizeNotes(rawNotes) {
     .map((n, idx) => ({
       id: String(n.id || `note-${Date.now()}-${idx}`),
       title: String(n.title || "Untitled Note"),
-      body: typeof n.body === "string" ? n.body : "",
-      checklist: Array.isArray(n.checklist)
-        ? n.checklist
-            .filter((item) => item && typeof item === "object")
-            .map((item, cIdx) => ({
-              id: String(item.id || `chk-${Date.now()}-${idx}-${cIdx}`),
-              text: String(item.text || ""),
-              done: Boolean(item.done)
-            }))
-            .filter((item) => item.text.trim().length > 0)
-        : [],
+      blocks: normalizeNoteBlocks(n),
       updatedAt: n.updatedAt || new Date().toISOString()
     }));
 }
@@ -158,7 +201,8 @@ function saveQueue() {
 let state = loadLocalState();
 let syncQueue = loadQueue();
 let activeDeckId = state.decks[0]?.id || null;
-let activeNoteId = state.notes[0]?.id || null;
+let editingNoteId = null;
+let focusedBlockId = null;
 let cardIndex = 0;
 let isCardFlipped = false;
 let maxFlashcardsLimit = 20;
@@ -231,20 +275,6 @@ function getRecentUploads() {
   } catch {
     return [];
   }
-}
-
-function recordUploadedItem(name, kind = "Reviewer") {
-  if (!name) return;
-  const current = getRecentUploads().filter(
-    (item) => !(item.name === name && item.kind === kind)
-  );
-  current.unshift({
-    name,
-    kind,
-    at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-  });
-  localStorage.setItem(RECENT_UPLOADS_KEY, JSON.stringify(current.slice(0, 8)));
-  renderAssistiveBellContent();
 }
 
 function updateSyncUI() {
@@ -350,9 +380,6 @@ async function hydrateFromServer() {
     }
     if (Array.isArray(remote.notes) && remote.notes.length > 0) {
       state.notes = normalizeNotes(remote.notes);
-      if (!activeNoteId || !state.notes.some((n) => n.id === activeNoteId)) {
-        activeNoteId = state.notes[0]?.id || null;
-      }
     }
     if (Array.isArray(remote.dutyTasks) && remote.dutyTasks.length > 0) {
       state.dutyTasks = normalizeDutyTasks(remote.dutyTasks);
@@ -397,6 +424,7 @@ function switchView(viewName) {
   if (viewName === "quiz") {
     renderQuickQuiz();
   } else if (viewName === "notes") {
+    editingNoteId = null;
     renderNotesView();
   } else if (viewName === "events") {
     renderEventsTab();
@@ -794,11 +822,25 @@ function renderQuickQuiz() {
   });
 }
 
-// Notes View (Per-note body + checklist, stays on Notes view when saving/editing)
+// Apple Notes-style List + Inline Checklist Blocks
 function syncNotesState() {
   saveLocalState();
   renderHubNotesPreview();
   enqueueEvent("NOTES_UPDATE", { notes: state.notes });
+}
+
+function getNoteChecklistSummary(note) {
+  const checks = (note.blocks || []).filter((b) => b.type === "checklist");
+  if (!checks.length) return "";
+  const done = checks.filter((b) => b.done).length;
+  return `${done}/${checks.length} checked`;
+}
+
+function getNoteTextPreview(note) {
+  const textBlock = (note.blocks || []).find((b) => b.type === "text" && b.text.trim());
+  if (textBlock) return textBlock.text.trim().slice(0, 85);
+  const firstCheck = (note.blocks || []).find((b) => b.type === "checklist");
+  return firstCheck ? `Checklist: ${firstCheck.text || "Item"}` : "Tap to write or add a checklist";
 }
 
 function renderHubNotesPreview() {
@@ -806,180 +848,276 @@ function renderHubNotesPreview() {
   if (!container) return;
 
   if (!Array.isArray(state.notes) || state.notes.length === 0) {
-    container.innerHTML = `<p class="muted-text">No notes created yet. Open Notes to add a subject note or checklist.</p>`;
+    container.innerHTML = `<p class="muted-text">No notes created yet. Open Notes to add a note title and checklist.</p>`;
     return;
   }
 
   container.innerHTML = `
-    <ul class="checklist-list">
+    <div class="notes-title-list">
       ${state.notes
         .slice(0, 4)
         .map((note) => {
-          const doneCount = (note.checklist || []).filter((i) => i.done).length;
-          const totalCount = (note.checklist || []).length;
-          const checkMeta = totalCount > 0 ? ` • ${doneCount}/${totalCount} checked` : "";
+          const checkMeta = getNoteChecklistSummary(note);
           return `
-            <li class="event-item">
-              <div>
-                <strong>${escapeHtml(note.title)}</strong>
-                <div class="muted-text">${escapeHtml((note.body || "").slice(0, 90) || "No text yet")}${escapeHtml(checkMeta)}</div>
-              </div>
-              <button type="button" class="mini-btn" data-open-note="${escapeHtml(note.id)}">Edit</button>
-            </li>
+            <div class="note-row-card">
+              <button type="button" class="note-row-open-btn" data-hub-open-note="${escapeHtml(note.id)}">
+                <span class="note-row-title">${escapeHtml(note.title)}</span>
+                <span class="note-row-sub">${escapeHtml(getNoteTextPreview(note))}${checkMeta ? ` • ${escapeHtml(checkMeta)}` : ""}</span>
+              </button>
+              <button type="button" class="mini-btn" data-hub-open-note="${escapeHtml(note.id)}">Open</button>
+            </div>
           `;
         })
         .join("")}
-    </ul>
+    </div>
   `;
 
-  container.querySelectorAll("[data-open-note]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      activeNoteId = btn.dataset.openNote;
+  container.querySelectorAll("[data-hub-open-note]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const id = el.dataset.hubOpenNote;
       switchView("notes");
+      openNoteSheet(id);
+    });
+  });
+}
+
+function openNoteSheet(noteId) {
+  const note = state.notes.find((n) => n.id === noteId);
+  if (!note) return;
+  note.blocks = normalizeNoteBlocks(note);
+  editingNoteId = note.id;
+  focusedBlockId = null;
+  renderNotesView();
+  document.getElementById("noteSheetModal")?.scrollIntoView({ behavior: "smooth" });
+}
+
+function closeNoteSheet() {
+  editingNoteId = null;
+  focusedBlockId = null;
+  renderNotesView();
+}
+
+function renderNotesView() {
+  const creatorCard = document.querySelector(".notes-creator-card");
+  const listCard = document.getElementById("notesListSection");
+  const listEl = document.getElementById("notesListContainer");
+  const countPill = document.getElementById("notesCountPill");
+  const sheetEl = document.getElementById("noteSheetModal");
+  if (!listEl || !sheetEl) return;
+
+  if (countPill) {
+    countPill.textContent = `${state.notes.length} ${state.notes.length === 1 ? "note" : "notes"}`;
+  }
+
+  const activeNote = editingNoteId ? state.notes.find((n) => n.id === editingNoteId) : null;
+
+  if (activeNote) {
+    activeNote.blocks = normalizeNoteBlocks(activeNote);
+    creatorCard?.classList.add("hidden");
+    listCard?.classList.add("hidden");
+    sheetEl.classList.remove("hidden");
+    renderNoteSheetEditor(activeNote);
+    return;
+  }
+
+  editingNoteId = null;
+  creatorCard?.classList.remove("hidden");
+  listCard?.classList.remove("hidden");
+  sheetEl.classList.add("hidden");
+
+  if (!state.notes.length) {
+    listEl.innerHTML = `<p class="muted-text" style="margin-bottom:0;">No notes yet. Type a title above and tap <strong>+ Add Note</strong>.</p>`;
+    return;
+  }
+
+  listEl.innerHTML = state.notes
+    .map((note) => {
+      const checkSummary = getNoteChecklistSummary(note);
+      const preview = getNoteTextPreview(note);
+      return `
+        <div class="note-row-card">
+          <button type="button" class="note-row-open-btn" data-open-note-sheet="${escapeHtml(note.id)}">
+            <span class="note-row-title">${escapeHtml(note.title)}</span>
+            <span class="note-row-sub">${escapeHtml(preview)}${checkSummary ? ` • ${escapeHtml(checkSummary)}` : ""}</span>
+          </button>
+          <button type="button" class="mini-btn" data-delete-note-row="${escapeHtml(note.id)}" aria-label="Delete note">✕</button>
+        </div>
+      `;
+    })
+    .join("");
+
+  listEl.querySelectorAll("[data-open-note-sheet]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openNoteSheet(btn.dataset.openNoteSheet);
+    });
+  });
+
+  listEl.querySelectorAll("[data-delete-note-row]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const targetId = btn.dataset.deleteNoteRow;
+      const target = state.notes.find((n) => n.id === targetId);
+      if (!target) return;
+      if (!confirm(`Delete note "${target.title}"?`)) return;
+      state.notes = state.notes.filter((n) => n.id !== targetId);
+      syncNotesState();
       renderNotesView();
     });
   });
 }
 
-function renderNotesView() {
-  const listEl = document.getElementById("notesListContainer");
-  const editorEl = document.getElementById("noteEditorStage");
-  if (!listEl || !editorEl) return;
+function renderNoteSheetEditor(note) {
+  const titleInput = document.getElementById("noteSheetTitleInput");
+  const metaEl = document.getElementById("noteSheetMeta");
+  const blocksEl = document.getElementById("noteBlocksContainer");
+  if (!titleInput || !blocksEl) return;
 
-  if (!state.notes.length) {
-    activeNoteId = null;
-    listEl.innerHTML = `<p class="muted-text">No notes yet. Create one above.</p>`;
-    editorEl.innerHTML = `<p class="muted-text">Add a note title above to start writing and making checklists.</p>`;
-    return;
+  titleInput.value = note.title || "";
+  if (metaEl) {
+    const checkSummary = getNoteChecklistSummary(note);
+    metaEl.textContent = checkSummary ? `${note.blocks.length} items • ${checkSummary}` : `${note.blocks.length} items`;
   }
 
-  if (!activeNoteId || !state.notes.some((n) => n.id === activeNoteId)) {
-    activeNoteId = state.notes[0].id;
-  }
+  blocksEl.innerHTML = note.blocks
+    .map((block, index) => {
+      if (block.type === "checklist") {
+        return `
+          <div class="note-block-row" data-block-id="${escapeHtml(block.id)}">
+            <div class="note-checklist-block">
+              <input
+                type="checkbox"
+                data-chk-toggle="${escapeHtml(block.id)}"
+                ${block.done ? "checked" : ""}
+                aria-label="Toggle checklist item"
+              />
+              <input
+                type="text"
+                class="note-checklist-input ${block.done ? "checked" : ""}"
+                data-chk-text="${escapeHtml(block.id)}"
+                value="${escapeHtml(block.text)}"
+                placeholder="Checklist item..."
+              />
+            </div>
+            <div class="note-block-actions">
+              <button type="button" class="note-mini-icon-btn" data-insert-check-after="${index}" title="Insert checklist below">＋☑</button>
+              <button type="button" class="note-mini-icon-btn" data-remove-block="${escapeHtml(block.id)}" title="Remove item">✕</button>
+            </div>
+          </div>
+        `;
+      }
 
-  listEl.innerHTML = state.notes
-    .map((note) => {
-      const isActive = note.id === activeNoteId ? "active" : "";
-      const doneCount = (note.checklist || []).filter((i) => i.done).length;
-      const totalCount = (note.checklist || []).length;
-      const badge = totalCount > 0 ? `${doneCount}/${totalCount}` : "Note";
       return `
-        <button type="button" class="deck-select-btn ${isActive}" data-select-note="${escapeHtml(note.id)}">
-          <span>${escapeHtml(note.title)}</span>
-          <span class="pill-tag">${escapeHtml(badge)}</span>
-        </button>
+        <div class="note-block-row" data-block-id="${escapeHtml(block.id)}">
+          <textarea
+            class="note-text-block"
+            data-txt-block="${escapeHtml(block.id)}"
+            placeholder="Write your note here..."
+          >${escapeHtml(block.text)}</textarea>
+          <div class="note-block-actions">
+            <button type="button" class="note-mini-icon-btn" data-insert-check-after="${index}" title="Insert checklist below">＋☑</button>
+            <button type="button" class="note-mini-icon-btn" data-remove-block="${escapeHtml(block.id)}" title="Remove text block">✕</button>
+          </div>
+        </div>
       `;
     })
     .join("");
 
-  listEl.querySelectorAll("[data-select-note]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      activeNoteId = btn.dataset.selectNote;
-      renderNotesView();
+  titleInput.oninput = () => {
+    note.title = titleInput.value.trim() || "Untitled Note";
+    note.updatedAt = new Date().toISOString();
+    syncNotesState();
+  };
+
+  blocksEl.querySelectorAll("[data-txt-block]").forEach((ta) => {
+    ta.addEventListener("input", () => {
+      const target = note.blocks.find((b) => b.id === ta.dataset.txtBlock);
+      if (target) {
+        target.text = ta.value;
+        note.updatedAt = new Date().toISOString();
+        saveLocalState();
+      }
+    });
+    ta.addEventListener("focus", () => {
+      focusedBlockId = ta.dataset.txtBlock;
+    });
+    ta.addEventListener("blur", () => {
+      syncNotesState();
     });
   });
 
-  const note = state.notes.find((n) => n.id === activeNoteId) || state.notes[0];
-  const checklistItems = Array.isArray(note.checklist) ? note.checklist : [];
-
-  editorEl.innerHTML = `
-    <div class="row-between">
-      <h2 style="margin:0;">${escapeHtml(note.title)}</h2>
-      <button type="button" id="deleteActiveNoteBtn" class="mini-btn">Delete Note</button>
-    </div>
-
-    <form id="saveNoteBodyForm" class="stack-form" style="margin-bottom: 18px;">
-      <label class="field">
-        <span>Note Content</span>
-        <textarea id="activeNoteBodyInput" rows="5" placeholder="Write your reviewer notes, formulas, or reminders...">${escapeHtml(note.body || "")}</textarea>
-      </label>
-      <div class="action-row">
-        <button type="submit" id="saveNoteBodyBtn" class="primary-btn">Save Note</button>
-        <span id="noteSavedStatus" class="muted-text" style="margin:0; align-self:center;"></span>
-      </div>
-    </form>
-
-    <div class="cheat-group">
-      <h3>Note Checklist</h3>
-      <form id="addNoteChecklistForm" class="inline-form">
-        <input type="text" id="newNoteChecklistInput" placeholder="Add checklist item for this note..." required />
-        <button type="submit" class="secondary-btn">Add Item</button>
-      </form>
-      <ul id="noteChecklistItems" class="checklist">
-        ${
-          checklistItems.length
-            ? checklistItems
-                .map(
-                  (item) => `
-                  <li class="checklist-item">
-                    <label class="checklist-label">
-                      <input type="checkbox" data-note-chk="${escapeHtml(item.id)}" ${item.done ? "checked" : ""} />
-                      <span class="${item.done ? "done-text" : ""}">${escapeHtml(item.text)}</span>
-                    </label>
-                    <button type="button" class="mini-btn" data-del-note-chk="${escapeHtml(item.id)}">✕</button>
-                  </li>
-                `
-                )
-                .join("")
-            : `<li class="muted-text">No checklist items in this note yet.</li>`
-        }
-      </ul>
-    </div>
-  `;
-
-  document.getElementById("saveNoteBodyForm")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const textarea = document.getElementById("activeNoteBodyInput");
-    note.body = textarea ? textarea.value : "";
-    note.updatedAt = new Date().toISOString();
-    syncNotesState();
-    const statusEl = document.getElementById("noteSavedStatus");
-    if (statusEl) statusEl.textContent = "Saved!";
-  });
-
-  document.getElementById("deleteActiveNoteBtn")?.addEventListener("click", () => {
-    if (!confirm(`Delete note "${note.title}"?`)) return;
-    state.notes = state.notes.filter((n) => n.id !== note.id);
-    activeNoteId = state.notes[0]?.id || null;
-    syncNotesState();
-    renderNotesView();
-  });
-
-  document.getElementById("addNoteChecklistForm")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const input = document.getElementById("newNoteChecklistInput");
-    const text = input?.value.trim() || "";
-    if (!text) return;
-    note.checklist = Array.isArray(note.checklist) ? note.checklist : [];
-    note.checklist.push({
-      id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      text,
-      done: false
-    });
-    note.updatedAt = new Date().toISOString();
-    syncNotesState();
-    renderNotesView();
-  });
-
-  editorEl.querySelectorAll("[data-note-chk]").forEach((chk) => {
+  blocksEl.querySelectorAll("[data-chk-toggle]").forEach((chk) => {
     chk.addEventListener("change", () => {
-      const target = (note.checklist || []).find((i) => i.id === chk.dataset.noteChk);
-      if (!target) return;
-      target.done = chk.checked;
-      note.updatedAt = new Date().toISOString();
-      syncNotesState();
-      renderNotesView();
+      const target = note.blocks.find((b) => b.id === chk.dataset.chkToggle);
+      if (target) {
+        target.done = chk.checked;
+        note.updatedAt = new Date().toISOString();
+        syncNotesState();
+        renderNoteSheetEditor(note);
+      }
     });
   });
 
-  editorEl.querySelectorAll("[data-del-note-chk]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      note.checklist = (note.checklist || []).filter((i) => i.id !== btn.dataset.delNoteChk);
-      note.updatedAt = new Date().toISOString();
+  blocksEl.querySelectorAll("[data-chk-text]").forEach((inp) => {
+    inp.addEventListener("input", () => {
+      const target = note.blocks.find((b) => b.id === inp.dataset.chkText);
+      if (target) {
+        target.text = inp.value;
+        note.updatedAt = new Date().toISOString();
+        saveLocalState();
+      }
+    });
+    inp.addEventListener("focus", () => {
+      focusedBlockId = inp.dataset.chkText;
+    });
+    inp.addEventListener("blur", () => {
       syncNotesState();
-      renderNotesView();
+    });
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const idx = note.blocks.findIndex((b) => b.id === inp.dataset.chkText);
+        insertChecklistAt(note, idx >= 0 ? idx + 1 : note.blocks.length);
+      }
     });
   });
+
+  blocksEl.querySelectorAll("[data-insert-check-after]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.insertCheckAfter);
+      insertChecklistAt(note, Number.isNaN(idx) ? note.blocks.length : idx + 1);
+    });
+  });
+
+  blocksEl.querySelectorAll("[data-remove-block]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.removeBlock;
+      note.blocks = note.blocks.filter((b) => b.id !== id);
+      if (!note.blocks.length) {
+        note.blocks.push({ id: makeBlockId("txt"), type: "text", text: "" });
+      }
+      note.updatedAt = new Date().toISOString();
+      syncNotesState();
+      renderNoteSheetEditor(note);
+    });
+  });
+}
+
+function insertChecklistAt(note, position) {
+  const newChk = {
+    id: makeBlockId("chk"),
+    type: "checklist",
+    text: "",
+    done: false
+  };
+  const insertIdx = Math.max(0, Math.min(position, note.blocks.length));
+  note.blocks.splice(insertIdx, 0, newChk);
+  note.updatedAt = new Date().toISOString();
+  focusedBlockId = newChk.id;
+  syncNotesState();
+  renderNoteSheetEditor(note);
+
+  const nextInput = document.querySelector(`[data-chk-text="${newChk.id}"]`);
+  nextInput?.focus();
 }
 
 function setupNotesFeature() {
@@ -992,13 +1130,63 @@ function setupNotesFeature() {
     const newNote = {
       id: `note-${Date.now()}`,
       title,
-      body: "",
-      checklist: [],
+      blocks: [
+        { id: makeBlockId("txt"), type: "text", text: "" }
+      ],
       updatedAt: new Date().toISOString()
     };
     state.notes.unshift(newNote);
-    activeNoteId = newNote.id;
     input.value = "";
+    syncNotesState();
+    openNoteSheet(newNote.id);
+  });
+
+  document.getElementById("insertTextBlockBtn")?.addEventListener("click", () => {
+    const note = state.notes.find((n) => n.id === editingNoteId);
+    if (!note) return;
+    const focusedIdx = focusedBlockId
+      ? note.blocks.findIndex((b) => b.id === focusedBlockId)
+      : note.blocks.length - 1;
+    const newTxt = {
+      id: makeBlockId("txt"),
+      type: "text",
+      text: ""
+    };
+    const idx = focusedIdx >= 0 ? focusedIdx + 1 : note.blocks.length;
+    note.blocks.splice(idx, 0, newTxt);
+    note.updatedAt = new Date().toISOString();
+    focusedBlockId = newTxt.id;
+    syncNotesState();
+    renderNoteSheetEditor(note);
+    document.querySelector(`[data-txt-block="${newTxt.id}"]`)?.focus();
+  });
+
+  document.getElementById("insertChecklistBlockBtn")?.addEventListener("click", () => {
+    const note = state.notes.find((n) => n.id === editingNoteId);
+    if (!note) return;
+    const focusedIdx = focusedBlockId
+      ? note.blocks.findIndex((b) => b.id === focusedBlockId)
+      : note.blocks.length - 1;
+    insertChecklistAt(note, focusedIdx >= 0 ? focusedIdx + 1 : note.blocks.length);
+  });
+
+  document.getElementById("noteBackListBtn")?.addEventListener("click", () => {
+    syncNotesState();
+    closeNoteSheet();
+  });
+
+  document.getElementById("noteDoneBtn")?.addEventListener("click", () => {
+    syncNotesState();
+    closeNoteSheet();
+  });
+
+  document.getElementById("deleteCurrentNoteSheetBtn")?.addEventListener("click", () => {
+    const note = state.notes.find((n) => n.id === editingNoteId);
+    if (!note) return;
+    if (!confirm(`Delete note "${note.title}"?`)) return;
+    state.notes = state.notes.filter((n) => n.id !== note.id);
+    editingNoteId = null;
+    focusedBlockId = null;
     syncNotesState();
     renderNotesView();
   });
