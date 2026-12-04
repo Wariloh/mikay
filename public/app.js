@@ -1,5 +1,11 @@
 const STORAGE_STATE_KEY = "rn_hub_local_state_v1";
 const STORAGE_QUEUE_KEY = "rn_hub_sync_queue_v1";
+const RECENT_UPLOADS_KEY = "mikay_recent_uploads_v1";
+const BELL_POS_KEY = "mikay_bell_pos_v1";
+
+const CUTE_EMPTY_EVENTS_MSG =
+  "Nothing going on right now—cozy calm before the storm, Mikay! Take a little breather. ✨🌸";
+
 const SAMPLE_DECK = {
   id: "deck-sample-nursing",
   title: "Nursing Fundamentals & Med-Surg Essentials",
@@ -27,36 +33,15 @@ const SAMPLE_DECK = {
     }
   ]
 };
+
 const DEFAULT_NOTE =
   "Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!";
-const DEFAULT_STATE = {
-  decks: [SAMPLE_DECK],
-  checklist: [],
-  streak: 0,
-  lastStudyDate: "",
-  note: DEFAULT_NOTE,
-  events: []
-};
-
 
 const DEFAULT_RLE_TASKS = [
   { id: "rle-1", text: "Check duty uniform, ID, and closed shoes", done: false },
   { id: "rle-2", text: "Bring stethoscope, penlight, watch with second hand, and black/blue pens", done: false },
   { id: "rle-3", text: "Review assigned patients' diagnoses and medications", done: false }
 ];
-
-let state = loadLocalState();
-let syncQueue = loadQueue();
-let activeDeckId = state.decks[0]?.id || null;
-let cardIndex = 0;
-let isCardFlipped = false;
-let adminPinCache = "";
-
-// Pomodoro state
-let timerSeconds = 25 * 60;
-let timerTotalSeconds = 25 * 60;
-let timerLabel = "Focus";
-let timerInterval = null;
 
 function createDefaultState() {
   return {
@@ -81,10 +66,11 @@ function loadLocalState() {
     if (!raw) return createDefaultState();
     const parsed = JSON.parse(raw);
     const base = createDefaultState();
+    const parsedDecks = Array.isArray(parsed.decks) && parsed.decks.length ? parsed.decks : base.decks;
     return {
       ...base,
       ...parsed,
-      decks: Array.isArray(parsed.decks) ? parsed.decks : base.decks,
+      decks: parsedDecks,
       dutyTasks: Array.isArray(parsed.dutyTasks) ? parsed.dutyTasks : base.dutyTasks,
       events: Array.isArray(parsed.events) ? parsed.events : [],
       progress: {
@@ -118,12 +104,86 @@ function saveQueue() {
   localStorage.setItem(STORAGE_QUEUE_KEY, JSON.stringify(syncQueue));
 }
 
+let state = loadLocalState();
+let syncQueue = loadQueue();
+let activeDeckId = state.decks[0]?.id || null;
+let cardIndex = 0;
+let isCardFlipped = false;
+let adminPinCache = "";
+
+// Pomodoro state
+let timerSeconds = 25 * 60;
+let timerTotalSeconds = 25 * 60;
+let timerLabel = "Focus";
+let timerInterval = null;
+
 function todayDateKey() {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 function makeEventId() {
   return "ev-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getDaysUntilEvent(dateStr) {
+  if (!dateStr) return Infinity;
+  const parts = String(dateStr).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return Infinity;
+  const [y, m, d] = parts;
+  const eventDay = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((eventDay - today) / (1000 * 60 * 60 * 24));
+}
+
+function getEventsData() {
+  return Array.isArray(state.events) ? state.events : [];
+}
+
+function setEventsData(next) {
+  state.events = next;
+}
+
+function saveAndSyncEvents() {
+  saveLocalState();
+  enqueueEvent("EVENTS_UPDATE", { events: getEventsData() });
+}
+
+function getRecentUploads() {
+  try {
+    const raw = localStorage.getItem(RECENT_UPLOADS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordUploadedItem(name, kind = "Reviewer") {
+  if (!name) return;
+  const current = getRecentUploads().filter(
+    (item) => !(item.name === name && item.kind === kind)
+  );
+  current.unshift({
+    name,
+    kind,
+    at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  });
+  localStorage.setItem(RECENT_UPLOADS_KEY, JSON.stringify(current.slice(0, 8)));
+  renderAssistiveBellContent();
 }
 
 function updateSyncUI() {
@@ -227,16 +287,16 @@ async function hydrateFromServer() {
     const remote = await res.json();
     if (remote.loveNote) state.loveNote = remote.loveNote;
     if (typeof remote.examDate === "string" && remote.examDate) state.examDate = remote.examDate;
-    if (Array.isArray(remote.decks)) {
-     state.decks = remote.decks;
-     if (!activeDeckId || !state.decks.some((d) => d.id === activeDeckId)) {
-     activeDeckId = state.decks[0]?.id || null;
-    }
+    if (Array.isArray(remote.decks) && remote.decks.length > 0) {
+      state.decks = remote.decks;
+      if (!activeDeckId || !state.decks.some((d) => d.id === activeDeckId)) {
+        activeDeckId = state.decks[0]?.id || null;
+      }
     }
     if (Array.isArray(remote.dutyTasks)) {
       state.dutyTasks = remote.dutyTasks;
     }
-    if (Array.isArray(remote.events)) {
+    if (Array.isArray(remote.events) && remote.events.length > 0) {
       state.events = remote.events;
     }
     if (remote.progress && typeof remote.progress === "object") {
@@ -263,18 +323,15 @@ async function hydrateFromServer() {
 // Navigation & Sidebar Drawer
 function switchView(viewName) {
   document.querySelectorAll(".view-section").forEach((el) => {
-    el.classList.toggle("active", el.id === `view-${viewName}`);
-    el.classList.toggle("hidden", el.id !== `view-${viewName}`);
+    const isMatch = el.id === `view-${viewName}`;
+    el.classList.toggle("active", isMatch);
+    el.classList.toggle("hidden", !isMatch);
   });
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === viewName);
   });
-  if (typeof renderHubEvents === "function") {
-    renderHubEvents();
-  }
-  if (typeof renderAssistiveBellContent === "function") {
-    renderAssistiveBellContent();
-  }
+  renderHubEvents();
+  renderAssistiveBellContent();
   closeSidebar();
 }
 
@@ -287,10 +344,6 @@ function closeSidebar() {
   document.getElementById("sidebar")?.classList.remove("open");
   document.getElementById("sidebarBackdrop")?.classList.remove("open");
 }
-function closeSidebar() {
-  document.getElementById("sidebar")?.classList.remove("open");
-  document.getElementById("sidebarBackdrop")?.classList.remove("open");
-}
 
 function openCreateDeckPanel() {
   const panel = document.getElementById("createDeckPanel");
@@ -299,6 +352,7 @@ function openCreateDeckPanel() {
   panel.scrollIntoView({ behavior: "smooth" });
   document.getElementById("deckNameInput")?.focus();
 }
+
 // Reviewer Parsing (.txt, .md, .csv or pasted text)
 function parseReviewerNotes(rawText) {
   const lines = String(rawText || "")
@@ -387,16 +441,16 @@ function renderRecentDecks() {
   });
 
   document.getElementById("tileCreateDeckBtn")?.addEventListener("click", () => {
-  openCreateDeckPanel();
-});
+    openCreateDeckPanel();
+  });
 }
-  function deleteDeckById(deckId) {
+
+function deleteDeckById(deckId) {
   if (!deckId) return;
   const target = state.decks.find((d) => d.id === deckId);
   if (!target) return;
 
-  const confirmed = confirm(`Delete deck "${target.title}"?`);
-  if (!confirmed) return;
+  if (!confirm(`Delete deck "${target.title}"?`)) return;
 
   state.decks = state.decks.filter((d) => d.id !== deckId);
 
@@ -421,8 +475,7 @@ function deleteCurrentCard(deckId, targetCardId) {
   const idx = deck.cards.findIndex((c) => c.id === targetCardId);
   if (idx === -1) return;
 
-  const confirmed = confirm("Delete this flashcard?");
-  if (!confirmed) return;
+  if (!confirm("Delete this flashcard?")) return;
 
   deck.cards.splice(idx, 1);
   delete state.progress.cards[targetCardId];
@@ -443,6 +496,7 @@ function deleteCurrentCard(deckId, targetCardId) {
     decks: state.decks
   });
 }
+
 function renderStudyTab() {
   const listEl = document.getElementById("deckListContainer");
   const titleEl = document.getElementById("activeDeckTitle");
@@ -485,7 +539,7 @@ function renderStudyTab() {
   titleEl.textContent = deck.title;
   badgeEl.textContent = `${getDeckMasteryPercent(deck)}% mastered`;
 
-stageEl.innerHTML = `
+  stageEl.innerHTML = `
     <div class="action-row" style="justify-content: flex-end; margin-bottom: 10px;">
       <button type="button" id="deleteDeckBtn" class="mini-btn">Delete Deck</button>
     </div>
@@ -520,6 +574,7 @@ stageEl.innerHTML = `
   document.getElementById("deleteCardBtn")?.addEventListener("click", () => {
     deleteCurrentCard(deck.id, card.id);
   });
+
   const recordAnswer = (isCorrect) => {
     const dateKey = todayDateKey();
     const timestamp = new Date().toISOString();
@@ -627,8 +682,8 @@ function renderRleTasks() {
     });
   });
 
-    list.querySelectorAll("[data-delete-task]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+  list.querySelectorAll("[data-delete-task]").forEach((btn) => {
+    btn.addEventListener("click", () => {
       state.dutyTasks = state.dutyTasks.filter((t) => t.id !== btn.dataset.deleteTask);
       saveLocalState();
       renderRleTasks();
@@ -652,9 +707,11 @@ function setupRleForm() {
     input.value = "";
     saveLocalState();
     renderRleTasks();
+    renderHubRlePreview();
     enqueueEvent("RLE_UPDATE", { dutyTasks: state.dutyTasks });
   });
 }
+
 function renderHubRlePreview() {
   const container = document.getElementById("hubRlePreview");
   if (!container) return;
@@ -693,6 +750,7 @@ function renderHubRlePreview() {
     });
   });
 }
+
 // Pomodoro Timer
 function formatSeconds(sec) {
   const safe = Math.max(0, sec);
@@ -847,33 +905,72 @@ function setupAdmin() {
   });
 }
 
+// File Extractors (.pdf, .docx, .txt, .md, .csv)
+async function extractPdfText(file) {
+  if (!window.pdfjsLib) {
+    throw new Error("PDF reader is not loaded yet.");
+  }
+  if (window.pdfjsLib.GlobalWorkerOptions) {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.js";
+  }
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const pages = [];
+  for (let i = 1; i <= pdf.numPages; i += 1) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    pages.push(content.items.map((item) => item.str).join(" "));
+  }
+  return pages.join("\n");
+}
+
+async function extractDocxText(file) {
+  if (!window.mammoth) {
+    throw new Error("DOCX reader is not loaded yet.");
+  }
+  const arrayBuffer = await file.arrayBuffer();
+  const result = await window.mammoth.extractRawText({ arrayBuffer });
+  return result.value || "";
+}
+
+async function extractFileText(file) {
+  const name = String(file.name || "").toLowerCase();
+  if (name.endsWith(".pdf")) {
+    return extractPdfText(file);
+  }
+  if (name.endsWith(".docx")) {
+    return extractDocxText(file);
+  }
+  return file.text();
+}
+
 // Deck Creation Form & File Upload
 function setupDeckCreation() {
   const fileInput = document.getElementById("reviewerFileInput");
   const textInput = document.getElementById("reviewerTextInput");
 
-fileInput?.addEventListener("change", async () => {
-  const file = fileInput.files?.[0];
-  if (!file) return;
+  fileInput?.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
 
-  try {
-    const text = await extractFileText(file);
-    const cards = parseReviewerNotes(text);
-    if (textInput) {
-      textInput.value = textInput.value.trim() ? `${textInput.value}\n\n${text}` : text;
+    try {
+      const text = await extractFileText(file);
+      recordUploadedItem(file.name, "Reviewer file");
+      const cards = parseReviewerNotes(text);
+      if (textInput) {
+        textInput.value = textInput.value.trim() ? `${textInput.value}\n\n${text}` : text;
+      }
+      const nameInput = document.getElementById("deckNameInput");
+      if (nameInput && !nameInput.value.trim()) {
+        nameInput.value = file.name.replace(/\.(docx|pdf|txt|md|csv)$/i, "");
+      }
+      if (!cards.length) {
+        console.warn("Uploaded text did not match Question | Answer or Term: Definition lines yet.");
+      }
+    } catch (err) {
+      alert(err.message || "Could not read file");
     }
-    const nameInput = document.getElementById("deckNameInput");
-    if (nameInput && !nameInput.value.trim()) {
-      nameInput.value = file.name.replace(/\.(docx|pdf|txt|md|csv)$/i, "");
-    }
-    if (!cards.length) {
-      console.warn("Uploaded text did not match Question | Answer or Term: Definition lines yet.");
-    }
-  } catch (err) {
-    alert(err.message || "Could not read file");
-  }
-});
- 
+  });
 
   document.getElementById("createDeckForm")?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -900,6 +997,7 @@ fileInput?.addEventListener("change", async () => {
     cardIndex = 0;
     isCardFlipped = false;
 
+    recordUploadedItem(title, "Flashcard deck");
     saveLocalState();
     renderAll();
     enqueueEvent("DECK_CREATED", { deck: newDeck, examDate: state.examDate });
@@ -922,452 +1020,39 @@ fileInput?.addEventListener("change", async () => {
   });
 }
 
-function escapeHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function renderAll() {
-  renderRecentDecks();
-  renderStudyTab();
-  renderRleTasks();
-  renderHubRlePreview();
-  updateTimerDisplay();
-  updateSyncUI();
-if (typeof renderHubEvents === "function") {
-    renderHubEvents();
-  }
-  if (typeof renderAssistiveBellContent === "function") {
-    renderAssistiveBellContent();
-  }
-}
-// Event Listeners & Init
-  document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".nav-item").forEach((btn) => {
-    btn.addEventListener("click", () => switchView(btn.dataset.view));
-  });
-  document.getElementById("hubGoRleBtn")?.addEventListener("click", () => {
-  switchView("rle"); // replace "rle" if your RLE nav item uses a different data-view name
-  });
-  document.querySelectorAll("[data-jump-view]").forEach((card) => {
-    card.addEventListener("click", () => {
-      const targetView = card.dataset.jumpView;
-      const focusKey = card.dataset.focus;
-      switchView(targetView);
-
-    if (focusKey === "create") {
-      switchView("hub");
-      openCreateDeckPanel();
-      } else if (focusKey === "iv") {
-        document.getElementById("ivCalcCard")?.scrollIntoView({ behavior: "smooth" });
-      } else if (focusKey === "labs") {
-        document.getElementById("labsCheatCard")?.scrollIntoView({ behavior: "smooth" });
-      } else if (focusKey === "timer") {
-        document.getElementById("pomodoroCard")?.scrollIntoView({ behavior: "smooth" });
-      } else if (focusKey === "checklist") {
-        document.getElementById("rleChecklistCard")?.scrollIntoView({ behavior: "smooth" });
-      }
-    });
-  });
-  
-
-document.getElementById("heroCreateBtn")?.addEventListener("click", () => {
-  switchView("hub");
-  openCreateDeckPanel();
-});
-
-document.getElementById("backToCreateBtn")?.addEventListener("click", () => {
-  switchView("hub");
-  openCreateDeckPanel();
-});
-
-  document.getElementById("menuToggleBtn")?.addEventListener("click", openSidebar);
-  document.getElementById("closeSidebarBtn")?.addEventListener("click", closeSidebar);
-  document.getElementById("sidebarBackdrop")?.addEventListener("click", closeSidebar);
-  document.getElementById("syncNowBtn")?.addEventListener("click", flushSyncQueue);
-
-  window.addEventListener("online", () => {
-    updateSyncUI();
-    flushSyncQueue();
-  });
-  window.addEventListener("offline", updateSyncUI);
-
-setupDeckCreation();
-  setupIvCalculator();
-  setupRleForm();
-  setupPomodoro();
-  setupAdmin();
-  renderAll();
-  hydrateFromServer();
-
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    });
-  }
-});
-
-async function extractPdfText(file) {
-if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.js";
-}
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.js";
-  const arrayBuffer = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-  const pages = [];
-
-  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum += 1) {
-    const page = await pdf.getPage(pageNum);
-    const content = await page.getTextContent();
-    const pageText = content.items
-      .map((item) => ("str" in item ? item.str : ""))
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (pageText) pages.push(pageText);
-  }
-
-  return pages.join("\n\n");
-}
-
-async function extractFileText(file) {
-  const fileName = (file.name || "").toLowerCase();
-
-  if (fileName.endsWith(".docx")) {
-    if (!window.mammoth) {
-      throw new Error("Word (.docx) reader is not loaded yet.");
-    }
-    const buffer = await file.arrayBuffer();
-    const result = await window.mammoth.extractRawText({ arrayBuffer: buffer });
-    return result.value || "";
-  }
-
-  if (fileName.endsWith(".pdf")) {
-    const pdfText = await extractPdfText(file);
-    if (!pdfText.trim()) {
-      throw new Error("No readable text found in this PDF (it may be a scanned image).");
-    }
-    return pdfText;
-  }
-
-  if (fileName.endsWith(".txt") || file.type === "text/plain" || !fileName.includes(".")) {
-    return await file.text();
-  }
-
-  throw new Error("Unsupported file type. Please upload a .pdf, .docx, or .txt file.");
-}
-// --- Upcoming Events & Reminders (Today + 1 to 5 days before) ---
-function getDaysUntilEvent(dateStr) {
-  if (!dateStr) return Infinity;
-  const parts = String(dateStr).split("-").map(Number);
-  if (parts.length !== 3 || parts.some(Number.isNaN)) return Infinity;
-  const [y, m, d] = parts;
-  const eventDay = new Date(y, m - 1, d);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((eventDay - today) / (1000 * 60 * 60 * 24));
-}
-
-function getEventsArray() {
-  if (typeof state !== "undefined" && Array.isArray(state.events)) {
-    return state.events;
-  }
-  return [];
-}
-
-function setEventsArray(nextEvents) {
-  if (typeof state !== "undefined") {
-    state.events = nextEvents;
-  }
-}
-
-function persistAndSyncEvents() {
-  if (typeof saveState === "function") {
-    saveState();
-  } else if (typeof persistState === "function") {
-    persistState();
-  }
-  if (typeof queueSync === "function") {
-    queueSync();
-  }
-}
-
-async function requestEventNotificationPermission() {
-  const btn = document.getElementById("enableNotifyBtn");
-  if (!("Notification" in window)) {
-    if (btn) btn.textContent = "In-App Alerts Active";
-    checkEventReminders(true);
-    return;
-  }
-
-  const permission = await Notification.requestPermission();
-  updateNotifyButtonLabel();
-  if (permission === "granted") {
-    checkEventReminders(true);
-  }
-}
-
-function updateNotifyButtonLabel() {
-  const btn = document.getElementById("enableNotifyBtn");
-  if (!btn) return;
-  if (!("Notification" in window)) {
-    btn.textContent = "In-App Alerts Only";
-  } else if (Notification.permission === "granted") {
-    btn.textContent = "Notifications On";
-  } else if (Notification.permission === "denied") {
-    btn.textContent = "Blocked in Browser";
-  } else {
-    btn.textContent = "Enable Notifications";
-  }
-}
-
-async function triggerSystemNotification(title, body, tag) {
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-
-  try {
-    if ("serviceWorker" in navigator) {
-      const reg = await navigator.serviceWorker.ready;
-      await reg.showNotification(title, {
-        body,
-        tag,
-        icon: "/icon-192.png",
-        badge: "/icon-192.png"
-      });
-      return;
-    }
-  } catch (_) {}
-
-  try {
-    new Notification(title, { body, tag });
-  } catch (_) {}
-}
-
-function checkEventReminders(forceNotify = false) {
-  const events = getEventsArray();
-  const now = new Date();
-  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const notifiedMap = JSON.parse(localStorage.getItem("mikay_event_notified_v1") || "{}");
-  const alertMessages = [];
-
-  events.forEach((ev) => {
-    const daysLeft = getDaysUntilEvent(ev.date);
-    if (daysLeft < 0) return;
-    const remindBefore = Math.min(5, Math.max(0, Number(ev.remindDaysBefore ?? 0)));
-
-    if (daysLeft === 0 || daysLeft <= remindBefore) {
-      const msg =
-        daysLeft === 0
-          ? `Happening TODAY: ${ev.title}`
-          : `In ${daysLeft} day${daysLeft === 1 ? "" : "s"}: ${ev.title} (${ev.date})`;
-
-      alertMessages.push(msg);
-
-      const notifyKey = `${ev.id || ev.title}_${todayKey}`;
-      if (forceNotify || !notifiedMap[notifyKey]) {
-        triggerSystemNotification(
-          daysLeft === 0 ? "MIKAY STUDY HUB • Event Today!" : "MIKAY STUDY HUB • Upcoming Reminder",
-          msg,
-          notifyKey
-        );
-        notifiedMap[notifyKey] = true;
-      }
-    }
-  });
-
-  localStorage.setItem("mikay_event_notified_v1", JSON.stringify(notifiedMap));
-
-  const banner = document.getElementById("eventAlertBanner");
-  if (banner) {
-    if (alertMessages.length > 0) {
-      banner.textContent = alertMessages.join("  •  ");
-      banner.classList.remove("hidden");
-    } else {
-      banner.textContent = "";
-      banner.classList.add("hidden");
-    }
-  }
-}
-
-function renderEventsUI() {
-  const listEl = document.getElementById("eventsList");
-  const nextLabelEl = document.getElementById("nextEventLabel");
-  const events = getEventsArray()
-    .slice()
-    .sort((a, b) => getDaysUntilEvent(a.date) - getDaysUntilEvent(b.date));
-
-  if (nextLabelEl) {
-    const upcoming = events.find((ev) => getDaysUntilEvent(ev.date) >= 0);
-    if (!upcoming) {
-      nextLabelEl.textContent = "No upcoming events";
-    } else {
-      const daysLeft = getDaysUntilEvent(upcoming.date);
-      nextLabelEl.textContent =
-        daysLeft === 0
-          ? `Today: ${upcoming.title}`
-          : `Next: ${upcoming.title} (${daysLeft}d)`;
-    }
-  }
-
-  if (!listEl) return;
-  listEl.innerHTML = "";
-
-  if (events.length === 0) {
-    listEl.innerHTML = `<li style="opacity:0.7; font-size:0.9rem;">No upcoming events yet. Add an RLE duty, quiz, or deadline above.</li>`;
-    checkEventReminders(false);
-    return;
-  }
-
-  events.forEach((ev) => {
-    const daysLeft = getDaysUntilEvent(ev.date);
-    const remindBefore = Number(ev.remindDaysBefore ?? 0);
-    const statusText =
-      daysLeft < 0
-        ? "Past event"
-        : daysLeft === 0
-        ? "TODAY"
-        : daysLeft === 1
-        ? "In 1 day"
-        : `In ${daysLeft} days`;
-
-    const reminderText =
-      remindBefore === 0
-        ? "Reminds on event day"
-        : `Reminds ${remindBefore}d before`;
-
-    const li = document.createElement("li");
-    li.style.cssText =
-      "display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.04);";
-
-    const infoDiv = document.createElement("div");
-    infoDiv.innerHTML = `
-      <div style="font-weight:600;">${ev.title}</div>
-      <div style="font-size:0.82rem; opacity:0.8;">${ev.date} • <strong>${statusText}</strong> • ${reminderText}</div>
-    `;
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "secondary-btn";
-    delBtn.textContent = "Remove";
-    delBtn.addEventListener("click", () => {
-      const filtered = getEventsArray().filter((item) => item.id !== ev.id);
-      setEventsArray(filtered);
-      persistAndSyncEvents();
-      renderEventsUI();
-    });
-
-    li.appendChild(infoDiv);
-    li.appendChild(delBtn);
-    listEl.appendChild(li);
-  });
-
-  checkEventReminders(false);
-}
-
-function initEventsFeature() {
-  const form = document.getElementById("eventForm");
-  const notifyBtn = document.getElementById("enableNotifyBtn");
-
-  if (form) {
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const titleInput = document.getElementById("eventTitle");
-      const dateInput = document.getElementById("eventDate");
-      const leadInput = document.getElementById("eventLeadDays");
-
-      const title = titleInput ? titleInput.value.trim() : "";
-      const date = dateInput ? dateInput.value : "";
-      const remindDaysBefore = leadInput ? Number(leadInput.value) : 3;
-
-      if (!title || !date) return;
-
-      const nextEvents = getEventsArray().concat({
-        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        title,
-        date,
-        remindDaysBefore
-      });
-
-      setEventsArray(nextEvents);
-      persistAndSyncEvents();
-
-      if (titleInput) titleInput.value = "";
-      renderEventsUI();
-      checkEventReminders(true);
-    });
-  }
-
-  if (notifyBtn) {
-    notifyBtn.addEventListener("click", requestEventNotificationPermission);
-  }
-
-  updateNotifyButtonLabel();
-  renderEventsUI();
-  setInterval(() => checkEventReminders(false), 30 * 60 * 1000);
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initEventsFeature);
-} else {
-  initEventsFeature();
-}
-function initCompactEventsAndBell() {
-  document.getElementById("reviewerFileInput")?.addEventListener("change", (e) => {
-    const f = e.target.files?.[0];
-    if (f) recordUploadedItem(f.name, "Reviewer file");
-  });
-
-  document.getElementById("createDeckForm")?.addEventListener("submit", () => {
-    const deckTitle = document.getElementById("deckNameInput")?.value.trim();
-    if (deckTitle) recordUploadedItem(deckTitle, "Flashcard deck");
-  });
-
-  setupAssistiveBellDragAndClick();
-  renderEventsUI();
-}
-const CUTE_EMPTY_EVENTS_MSG =
-  "Nothing going on right now—cozy calm before the storm, Mikay! Enjoy a little breather. ✨🌸";
-
-function getEventsData() {
-  return typeof state !== "undefined" && Array.isArray(state.events) ? state.events : [];
-}
-
-function setEventsData(next) {
-  if (typeof state !== "undefined") {
-    state.events = next;
-  }
-}
-
-function saveAndSyncEvents() {
-  if (typeof saveLocalState === "function") saveLocalState();
-  if (typeof enqueueEvent === "function") {
-    enqueueEvent("EVENTS_UPDATE", { events: getEventsData() });
-  }
-  if (typeof flushSyncQueue === "function" && navigator.onLine) {
-    flushSyncQueue().catch(() => {});
-  }
-}
-
+// Events Display (Study Hub Box + Events Tab + Sidebar Next Event)
 function renderHubEvents() {
   const box = document.getElementById("studyHubEventsBox");
   const content = document.getElementById("hubEventsContent");
   const countEl = document.getElementById("hubEventsCount");
   const manageList = document.getElementById("manageEventsList");
+  const nextEventLabel = document.getElementById("nextEventLabel");
   const hubView = document.getElementById("view-hub");
+
   const events = getEventsData()
     .slice()
     .sort((a, b) => getDaysUntilEvent(a.date) - getDaysUntilEvent(b.date));
 
-  // Only show the Events display box when Study Hub is the active view
-  const isStudyHubActive = hubView ? !hubView.classList.contains("hidden") : true;
+  if (countEl) countEl.textContent = String(events.length);
+
+  if (nextEventLabel) {
+    const upcoming = events.find((ev) => getDaysUntilEvent(ev.date) >= 0);
+    if (!upcoming) {
+      nextEventLabel.textContent = "No upcoming events";
+    } else {
+      const d = getDaysUntilEvent(upcoming.date);
+      nextEventLabel.textContent =
+        d === 0 ? `Today: ${upcoming.title}` : `In ${d}d: ${upcoming.title}`;
+    }
+  }
+
+  const isStudyHubActive = hubView
+    ? !hubView.classList.contains("hidden") && hubView.classList.contains("active")
+    : true;
+
   if (box) {
     box.style.display = isStudyHubActive ? "" : "none";
   }
-
-  if (countEl) countEl.textContent = String(events.length);
 
   if (content) {
     if (!events.length) {
@@ -1387,7 +1072,8 @@ function renderHubEvents() {
     manageList.innerHTML = events.length
       ? events
           .map(
-            (ev) => `<li class="checklist-item"><span><strong>${escapeHtml(ev.title)}</strong> — ${escapeHtml(ev.date)} (${Number(ev.remindDaysBefore ?? 0)}d before)</span><button type="button" class="mini-btn" data-del-evt="${escapeHtml(ev.id)}">✕</button></li>`
+            (ev) =>
+              `<li class="checklist-item"><span><strong>${escapeHtml(ev.title)}</strong> — ${escapeHtml(ev.date)} (${Number(ev.remindDaysBefore ?? 0)}d before)</span><button type="button" class="mini-btn" data-del-evt="${escapeHtml(ev.id)}">✕</button></li>`
           )
           .join("")
       : `<li class="checklist-item"><span class="muted-text">No events added yet.</span></li>`;
@@ -1397,10 +1083,74 @@ function renderHubEvents() {
         setEventsData(getEventsData().filter((x) => x.id !== btn.dataset.delEvt));
         saveAndSyncEvents();
         renderHubEvents();
-        if (typeof renderAssistiveBellContent === "function") renderAssistiveBellContent();
+        renderAssistiveBellContent();
       });
     });
   }
+}
+
+// AssistiveTouch-Style Draggable Bell & Alerts Popover
+function renderAssistiveBellContent() {
+  const upcomingList = document.getElementById("bellUpcomingList");
+  const uploadsList = document.getElementById("bellUploadsList");
+  const dot = document.getElementById("assistiveBellDot");
+
+  const dueEvents = getEventsData()
+    .filter((ev) => {
+      const daysLeft = getDaysUntilEvent(ev.date);
+      const lead = Number.isFinite(Number(ev.remindDaysBefore))
+        ? Number(ev.remindDaysBefore)
+        : 3;
+      return daysLeft >= 0 && daysLeft <= Math.max(lead, 5);
+    })
+    .sort((a, b) => getDaysUntilEvent(a.date) - getDaysUntilEvent(b.date));
+
+  const uploads = getRecentUploads();
+
+  if (dot) {
+    dot.classList.toggle("hidden", dueEvents.length === 0 && uploads.length === 0);
+  }
+
+  if (upcomingList) {
+    upcomingList.innerHTML = dueEvents.length
+      ? dueEvents
+          .map((ev) => {
+            const d = getDaysUntilEvent(ev.date);
+            const when = d === 0 ? "Today" : `In ${d} day${d === 1 ? "" : "s"}`;
+            return `<li class="checklist-item"><span><strong>${escapeHtml(ev.title)}</strong> <small class="muted-text">(${escapeHtml(ev.date)})</small></span><span class="pill-tag">${escapeHtml(when)}</span></li>`;
+          })
+          .join("")
+      : `<li class="checklist-item"><span class="muted-text">No upcoming event alerts.</span></li>`;
+  }
+
+  if (uploadsList) {
+    uploadsList.innerHTML = uploads.length
+      ? uploads
+          .map(
+            (u) =>
+              `<li class="checklist-item"><span><strong>${escapeHtml(u.name)}</strong> <small class="muted-text">(${escapeHtml(u.kind)})</small></span><span class="muted-text">${escapeHtml(u.at)}</span></li>`
+          )
+          .join("")
+      : `<li class="checklist-item"><span class="muted-text">No recent uploads yet.</span></li>`;
+  }
+}
+
+function fireDueEventNotifications(force = false) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const due = getEventsData().filter((ev) => {
+    const d = getDaysUntilEvent(ev.date);
+    const lead = Number(ev.remindDaysBefore ?? 3);
+    return d >= 0 && d <= Math.max(lead, 5);
+  });
+  if (!due.length) return;
+  const key = `mikay_notified_${todayDateKey()}`;
+  if (!force && sessionStorage.getItem(key)) return;
+  sessionStorage.setItem(key, "1");
+  const first = due[0];
+  const d = getDaysUntilEvent(first.date);
+  new Notification("MIKAY STUDY HUB Reminder", {
+    body: d === 0 ? `${first.title} is today!` : `${first.title} is in ${d} day(s) (${first.date}).`
+  });
 }
 
 function setupAssistiveBellDragAndClick() {
@@ -1410,10 +1160,7 @@ function setupAssistiveBellDragAndClick() {
   const pushBtn = document.getElementById("bellEnablePushBtn");
   if (!bell || !popover) return;
 
-  bell.style.touchAction = "none";
-  bell.style.userSelect = "none";
-
-  const savedPos = JSON.parse(localStorage.getItem("mikay_bell_pos_v1") || "null");
+  const savedPos = JSON.parse(localStorage.getItem(BELL_POS_KEY) || "null");
   if (savedPos && typeof savedPos.left === "number" && typeof savedPos.top === "number") {
     const maxL = Math.max(8, window.innerWidth - bell.offsetWidth - 8);
     const maxT = Math.max(8, window.innerHeight - bell.offsetHeight - 8);
@@ -1465,7 +1212,9 @@ function setupAssistiveBellDragAndClick() {
 
   function releaseBell(e) {
     if (e.pointerId !== activePointerId) return;
-    try { bell.releasePointerCapture(activePointerId); } catch (_) {}
+    try {
+      bell.releasePointerCapture(activePointerId);
+    } catch (_) {}
     const wasDrag = hasDragged;
     activePointerId = null;
     hasDragged = false;
@@ -1473,8 +1222,8 @@ function setupAssistiveBellDragAndClick() {
 
     if (wasDrag) {
       const rect = bell.getBoundingClientRect();
-      localStorage.setItem("mikay_bell_pos_v1", JSON.stringify({ left: rect.left, top: rect.top }));
-    } else if (typeof renderAssistiveBellContent === "function") {
+      localStorage.setItem(BELL_POS_KEY, JSON.stringify({ left: rect.left, top: rect.top }));
+    } else {
       renderAssistiveBellContent();
       popover.classList.toggle("hidden");
     }
@@ -1488,7 +1237,7 @@ function setupAssistiveBellDragAndClick() {
   pushBtn?.addEventListener("click", async () => {
     if (!("Notification" in window)) return;
     const perm = await Notification.requestPermission();
-    if (perm === "granted" && typeof fireDueEventNotifications === "function") {
+    if (perm === "granted") {
       fireDueEventNotifications(true);
     }
   });
@@ -1517,34 +1266,91 @@ function initEventsAndBellFeatures() {
     saveAndSyncEvents();
     if (titleInput) titleInput.value = "";
     renderHubEvents();
-    if (typeof renderAssistiveBellContent === "function") {
-      renderAssistiveBellContent();
-    }
-    if (typeof fireDueEventNotifications === "function") {
-      fireDueEventNotifications(true);
-    }
-  });
-
-  document.getElementById("reviewerFileInput")?.addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    if (file && typeof recordUploadedItem === "function") {
-      recordUploadedItem(file.name, "Reviewer file");
-    }
-  });
-
-  document.getElementById("createDeckForm")?.addEventListener("submit", () => {
-    const deckName = document.getElementById("deckNameInput")?.value.trim();
-    if (deckName && typeof recordUploadedItem === "function") {
-      recordUploadedItem(deckName, "Flashcard deck");
-    }
+    renderAssistiveBellContent();
+    fireDueEventNotifications(true);
   });
 
   setupAssistiveBellDragAndClick();
   renderHubEvents();
+  renderAssistiveBellContent();
+  fireDueEventNotifications(false);
 }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initEventsAndBellFeatures);
-} else {
-  initEventsAndBellFeatures();
+function renderAll() {
+  renderRecentDecks();
+  renderStudyTab();
+  renderRleTasks();
+  renderHubRlePreview();
+  updateTimerDisplay();
+  updateSyncUI();
+  renderHubEvents();
+  renderAssistiveBellContent();
 }
+
+// Event Listeners & Init
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+
+  document.getElementById("hubGoRleBtn")?.addEventListener("click", () => {
+    switchView("rle");
+  });
+
+  document.querySelectorAll("[data-jump-view]").forEach((card) => {
+    card.addEventListener("click", () => {
+      const targetView = card.dataset.jumpView;
+      const focusKey = card.dataset.focus;
+      switchView(targetView);
+
+      if (focusKey === "create") {
+        switchView("hub");
+        openCreateDeckPanel();
+      } else if (focusKey === "iv") {
+        document.getElementById("ivCalcCard")?.scrollIntoView({ behavior: "smooth" });
+      } else if (focusKey === "labs") {
+        document.getElementById("labsCheatCard")?.scrollIntoView({ behavior: "smooth" });
+      } else if (focusKey === "timer") {
+        document.getElementById("pomodoroCard")?.scrollIntoView({ behavior: "smooth" });
+      } else if (focusKey === "checklist") {
+        document.getElementById("rleChecklistCard")?.scrollIntoView({ behavior: "smooth" });
+      }
+    });
+  });
+
+  document.getElementById("heroCreateBtn")?.addEventListener("click", () => {
+    switchView("hub");
+    openCreateDeckPanel();
+  });
+
+  document.getElementById("backToCreateBtn")?.addEventListener("click", () => {
+    switchView("hub");
+    openCreateDeckPanel();
+  });
+
+  document.getElementById("menuToggleBtn")?.addEventListener("click", openSidebar);
+  document.getElementById("closeSidebarBtn")?.addEventListener("click", closeSidebar);
+  document.getElementById("sidebarBackdrop")?.addEventListener("click", closeSidebar);
+  document.getElementById("syncNowBtn")?.addEventListener("click", flushSyncQueue);
+
+  window.addEventListener("online", () => {
+    updateSyncUI();
+    flushSyncQueue();
+  });
+  window.addEventListener("offline", updateSyncUI);
+
+  setupDeckCreation();
+  setupIvCalculator();
+  setupRleForm();
+  setupPomodoro();
+  setupAdmin();
+  initEventsAndBellFeatures();
+  renderAll();
+  hydrateFromServer();
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    });
+  }
+});
