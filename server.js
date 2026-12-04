@@ -16,6 +16,7 @@ const defaultState = {
   loveNote: 'Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!',
   examDate: '',
   decks: [],
+  events: [],
   dutyTasks: [],
   progress: {
     streakDays: [],
@@ -35,6 +36,7 @@ function normalizeState(raw) {
     examDate: typeof parsed.examDate === 'string' ? parsed.examDate : '',
     decks: Array.isArray(parsed.decks) ? parsed.decks : [],
     dutyTasks: Array.isArray(parsed.dutyTasks) ? parsed.dutyTasks : [],
+    events: Array.isArray(parsed.events) ? parsed.events : [],  
     progress: {
       streakDays: Array.isArray(prog.streakDays) ? prog.streakDays : [],
       totalReviews: Number(prog.totalReviews) || 0,
@@ -123,6 +125,7 @@ app.get('/api/state', async (req, res) => {
       examDate: db.examDate,
       decks: db.decks,
       dutyTasks: db.dutyTasks,
+      events: db.events,
       progress: db.progress,
       lastSyncedAt: db.lastSyncedAt
     });
@@ -190,6 +193,7 @@ app.post('/api/sync', async (req, res) => {
     }
 
     if (snapshot && typeof snapshot === 'object') {
+      if (Array.isArray(snapshot.events)) db.events = snapshot.events;
       if (Array.isArray(snapshot.decks) && snapshot.decks.length) db.decks = snapshot.decks;
       if (Array.isArray(snapshot.dutyTasks)) db.dutyTasks = snapshot.dutyTasks;
       if (typeof snapshot.examDate === 'string' && snapshot.examDate) db.examDate = snapshot.examDate;

@@ -3,7 +3,14 @@ const STORAGE_QUEUE_KEY = "rn_hub_sync_queue_v1";
 
 const DEFAULT_NOTE =
   "Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!";
-
+const DEFAULT_STATE = {
+  decks: [SAMPLE_DECK],
+  checklist: [],
+  streak: 0,
+  lastStudyDate: "",
+  note: DEFAULT_NOTE,
+  events: []
+};
 const SAMPLE_DECK = {
   id: "deck-sample-nursing",
   title: "Nursing Fundamentals & Med-Surg Essentials",
@@ -57,6 +64,7 @@ function createDefaultState() {
     examDate: "",
     decks: [SAMPLE_DECK],
     dutyTasks: DEFAULT_RLE_TASKS,
+    events: [],
     progress: {
       streakDays: [],
       totalReviews: 0,
@@ -78,6 +86,7 @@ function loadLocalState() {
       ...parsed,
       decks: Array.isArray(parsed.decks) ? parsed.decks : base.decks,
       dutyTasks: Array.isArray(parsed.dutyTasks) ? parsed.dutyTasks : base.dutyTasks,
+      events: Array.isArray(parsed.events) ? parsed.events : [],
       progress: {
         ...base.progress,
         ...(parsed.progress || {}),
@@ -181,7 +190,8 @@ async function flushSyncQueue() {
         snapshot: {
           decks: state.decks,
           dutyTasks: state.dutyTasks,
-          examDate: state.examDate
+          examDate: state.examDate,
+          events: state.events || []
         }
       })
     });
@@ -225,6 +235,9 @@ async function hydrateFromServer() {
     }
     if (Array.isArray(remote.dutyTasks)) {
       state.dutyTasks = remote.dutyTasks;
+    }
+    if (Array.isArray(remote.events)) {
+      state.events = remote.events;
     }
     if (remote.progress && typeof remote.progress === "object") {
       state.progress = {
@@ -915,9 +928,12 @@ function renderAll() {
   renderRecentDecks();
   renderStudyTab();
   renderRleTasks();
-  renderHubRlePreview()
+  renderHubRlePreview();
   updateTimerDisplay();
   updateSyncUI();
+  if (typeof renderEventsUI === "function") {
+    renderEventsUI();
+  }
 }
 
 // Event Listeners & Init
@@ -1034,4 +1050,258 @@ async function extractFileText(file) {
   }
 
   throw new Error("Unsupported file type. Please upload a .pdf, .docx, or .txt file.");
+}
+// --- Upcoming Events & Reminders (Today + 1 to 5 days before) ---
+function getDaysUntilEvent(dateStr) {
+  if (!dateStr) return Infinity;
+  const parts = String(dateStr).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return Infinity;
+  const [y, m, d] = parts;
+  const eventDay = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((eventDay - today) / (1000 * 60 * 60 * 24));
+}
+
+function getEventsArray() {
+  if (typeof state !== "undefined" && Array.isArray(state.events)) {
+    return state.events;
+  }
+  return [];
+}
+
+function setEventsArray(nextEvents) {
+  if (typeof state !== "undefined") {
+    state.events = nextEvents;
+  }
+}
+
+function persistAndSyncEvents() {
+  if (typeof saveState === "function") {
+    saveState();
+  } else if (typeof persistState === "function") {
+    persistState();
+  }
+  if (typeof queueSync === "function") {
+    queueSync();
+  }
+}
+
+async function requestEventNotificationPermission() {
+  const btn = document.getElementById("enableNotifyBtn");
+  if (!("Notification" in window)) {
+    if (btn) btn.textContent = "In-App Alerts Active";
+    checkEventReminders(true);
+    return;
+  }
+
+  const permission = await Notification.requestPermission();
+  updateNotifyButtonLabel();
+  if (permission === "granted") {
+    checkEventReminders(true);
+  }
+}
+
+function updateNotifyButtonLabel() {
+  const btn = document.getElementById("enableNotifyBtn");
+  if (!btn) return;
+  if (!("Notification" in window)) {
+    btn.textContent = "In-App Alerts Only";
+  } else if (Notification.permission === "granted") {
+    btn.textContent = "Notifications On";
+  } else if (Notification.permission === "denied") {
+    btn.textContent = "Blocked in Browser";
+  } else {
+    btn.textContent = "Enable Notifications";
+  }
+}
+
+async function triggerSystemNotification(title, body, tag) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      await reg.showNotification(title, {
+        body,
+        tag,
+        icon: "/icon-192.png",
+        badge: "/icon-192.png"
+      });
+      return;
+    }
+  } catch (_) {}
+
+  try {
+    new Notification(title, { body, tag });
+  } catch (_) {}
+}
+
+function checkEventReminders(forceNotify = false) {
+  const events = getEventsArray();
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const notifiedMap = JSON.parse(localStorage.getItem("mikay_event_notified_v1") || "{}");
+  const alertMessages = [];
+
+  events.forEach((ev) => {
+    const daysLeft = getDaysUntilEvent(ev.date);
+    if (daysLeft < 0) return;
+    const remindBefore = Math.min(5, Math.max(0, Number(ev.remindDaysBefore ?? 0)));
+
+    if (daysLeft === 0 || daysLeft <= remindBefore) {
+      const msg =
+        daysLeft === 0
+          ? `Happening TODAY: ${ev.title}`
+          : `In ${daysLeft} day${daysLeft === 1 ? "" : "s"}: ${ev.title} (${ev.date})`;
+
+      alertMessages.push(msg);
+
+      const notifyKey = `${ev.id || ev.title}_${todayKey}`;
+      if (forceNotify || !notifiedMap[notifyKey]) {
+        triggerSystemNotification(
+          daysLeft === 0 ? "MIKAY STUDY HUB • Event Today!" : "MIKAY STUDY HUB • Upcoming Reminder",
+          msg,
+          notifyKey
+        );
+        notifiedMap[notifyKey] = true;
+      }
+    }
+  });
+
+  localStorage.setItem("mikay_event_notified_v1", JSON.stringify(notifiedMap));
+
+  const banner = document.getElementById("eventAlertBanner");
+  if (banner) {
+    if (alertMessages.length > 0) {
+      banner.textContent = alertMessages.join("  •  ");
+      banner.classList.remove("hidden");
+    } else {
+      banner.textContent = "";
+      banner.classList.add("hidden");
+    }
+  }
+}
+
+function renderEventsUI() {
+  const listEl = document.getElementById("eventsList");
+  const nextLabelEl = document.getElementById("nextEventLabel");
+  const events = getEventsArray()
+    .slice()
+    .sort((a, b) => getDaysUntilEvent(a.date) - getDaysUntilEvent(b.date));
+
+  if (nextLabelEl) {
+    const upcoming = events.find((ev) => getDaysUntilEvent(ev.date) >= 0);
+    if (!upcoming) {
+      nextLabelEl.textContent = "No upcoming events";
+    } else {
+      const daysLeft = getDaysUntilEvent(upcoming.date);
+      nextLabelEl.textContent =
+        daysLeft === 0
+          ? `Today: ${upcoming.title}`
+          : `Next: ${upcoming.title} (${daysLeft}d)`;
+    }
+  }
+
+  if (!listEl) return;
+  listEl.innerHTML = "";
+
+  if (events.length === 0) {
+    listEl.innerHTML = `<li style="opacity:0.7; font-size:0.9rem;">No upcoming events yet. Add an RLE duty, quiz, or deadline above.</li>`;
+    checkEventReminders(false);
+    return;
+  }
+
+  events.forEach((ev) => {
+    const daysLeft = getDaysUntilEvent(ev.date);
+    const remindBefore = Number(ev.remindDaysBefore ?? 0);
+    const statusText =
+      daysLeft < 0
+        ? "Past event"
+        : daysLeft === 0
+        ? "TODAY"
+        : daysLeft === 1
+        ? "In 1 day"
+        : `In ${daysLeft} days`;
+
+    const reminderText =
+      remindBefore === 0
+        ? "Reminds on event day"
+        : `Reminds ${remindBefore}d before`;
+
+    const li = document.createElement("li");
+    li.style.cssText =
+      "display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.04);";
+
+    const infoDiv = document.createElement("div");
+    infoDiv.innerHTML = `
+      <div style="font-weight:600;">${ev.title}</div>
+      <div style="font-size:0.82rem; opacity:0.8;">${ev.date} • <strong>${statusText}</strong> • ${reminderText}</div>
+    `;
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "secondary-btn";
+    delBtn.textContent = "Remove";
+    delBtn.addEventListener("click", () => {
+      const filtered = getEventsArray().filter((item) => item.id !== ev.id);
+      setEventsArray(filtered);
+      persistAndSyncEvents();
+      renderEventsUI();
+    });
+
+    li.appendChild(infoDiv);
+    li.appendChild(delBtn);
+    listEl.appendChild(li);
+  });
+
+  checkEventReminders(false);
+}
+
+function initEventsFeature() {
+  const form = document.getElementById("eventForm");
+  const notifyBtn = document.getElementById("enableNotifyBtn");
+
+  if (form) {
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const titleInput = document.getElementById("eventTitle");
+      const dateInput = document.getElementById("eventDate");
+      const leadInput = document.getElementById("eventLeadDays");
+
+      const title = titleInput ? titleInput.value.trim() : "";
+      const date = dateInput ? dateInput.value : "";
+      const remindDaysBefore = leadInput ? Number(leadInput.value) : 3;
+
+      if (!title || !date) return;
+
+      const nextEvents = getEventsArray().concat({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title,
+        date,
+        remindDaysBefore
+      });
+
+      setEventsArray(nextEvents);
+      persistAndSyncEvents();
+
+      if (titleInput) titleInput.value = "";
+      renderEventsUI();
+      checkEventReminders(true);
+    });
+  }
+
+  if (notifyBtn) {
+    notifyBtn.addEventListener("click", requestEventNotificationPermission);
+  }
+
+  updateNotifyButtonLabel();
+  renderEventsUI();
+  setInterval(() => checkEventReminders(false), 30 * 60 * 1000);
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initEventsFeature);
+} else {
+  initEventsFeature();
 }
