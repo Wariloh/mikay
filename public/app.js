@@ -1,16 +1,5 @@
 const STORAGE_STATE_KEY = "rn_hub_local_state_v1";
 const STORAGE_QUEUE_KEY = "rn_hub_sync_queue_v1";
-
-const DEFAULT_NOTE =
-  "Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!";
-const DEFAULT_STATE = {
-  decks: [SAMPLE_DECK],
-  checklist: [],
-  streak: 0,
-  lastStudyDate: "",
-  note: DEFAULT_NOTE,
-  events: []
-};
 const SAMPLE_DECK = {
   id: "deck-sample-nursing",
   title: "Nursing Fundamentals & Med-Surg Essentials",
@@ -38,6 +27,17 @@ const SAMPLE_DECK = {
     }
   ]
 };
+const DEFAULT_NOTE =
+  "Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!";
+const DEFAULT_STATE = {
+  decks: [SAMPLE_DECK],
+  checklist: [],
+  streak: 0,
+  lastStudyDate: "",
+  note: DEFAULT_NOTE,
+  events: []
+};
+
 
 const DEFAULT_RLE_TASKS = [
   { id: "rle-1", text: "Check duty uniform, ID, and closed shoes", done: false },
