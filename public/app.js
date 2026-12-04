@@ -722,6 +722,7 @@ function buildFallbackFlashcards(rawText, limit) {
 async function generateFlashcardsFromText(text, limit) {
   const trimmedText = String(text || "").slice(0, 20000).trim();
   const safeLimit = Math.min(50, Math.max(5, Number(limit) || 20));
+  let aiError = "";
 
   try {
     const res = await fetch("/api/generate-cards", {
@@ -729,22 +730,31 @@ async function generateFlashcardsFromText(text, limit) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: trimmedText, limit: safeLimit })
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.ok && Array.isArray(data.cards) && data.cards.length > 0) {
-        return {
-          cards: data.cards.slice(0, safeLimit),
-          source: "AI"
-        };
-      }
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
     }
-  } catch {
-    // Fall back to local card generator below
+
+    if (res.ok && data && data.ok && Array.isArray(data.cards) && data.cards.length > 0) {
+      return {
+        cards: data.cards.slice(0, safeLimit),
+        source: "AI",
+        aiError: ""
+      };
+    }
+
+    aiError = data?.message || data?.error || `AI request failed (${res.status})`;
+  } catch (err) {
+    aiError = err?.message || "Could not reach /api/generate-cards";
   }
 
   return {
     cards: buildFallbackFlashcards(trimmedText, safeLimit),
-    source: "Local Study Generator"
+    source: "Local Study Generator",
+    aiError
   };
 }
 
@@ -826,10 +836,12 @@ function setupDeckCreatorInDecksView() {
     }
 
     try {
-      const { cards, source } = await generateFlashcardsFromText(reviewerText, limit);
+      const { cards, source, aiError } = await generateFlashcardsFromText(reviewerText, limit);
       if (!cards.length) {
         if (feedbackEl) {
-          feedbackEl.textContent = "Could not extract flashcards from that text. Try adding clearer sentences or bullet points.";
+          feedbackEl.textContent = aiError
+            ? `AI unavailable (${aiError}) and no fallback cards could be extracted.`
+            : "Could not extract flashcards from that text. Try adding clearer sentences or bullet points.";
         }
         return;
       }
@@ -868,7 +880,9 @@ function setupDeckCreatorInDecksView() {
       });
 
       if (feedbackEl) {
-        feedbackEl.textContent = `Created "${deckTitle}" with ${cards.length} flashcards (${source}).`;
+        feedbackEl.textContent = aiError
+          ? `Created "${deckTitle}" with ${cards.length} cards via ${source} (AI error: ${aiError}).`
+          : `Created "${deckTitle}" with ${cards.length} flashcards (${source}).`;
       }
     } finally {
       if (generateBtn) {
@@ -2279,14 +2293,6 @@ function initApp() {
   document.getElementById("heroCreateNotesBtn")?.addEventListener("click", () => {
     switchView("notes");
     document.getElementById("newNoteTitleInput")?.focus();
-  });
-
-  document.getElementById("heroStartReviewBtn")?.addEventListener("click", () => {
-    if (!activeDeckId && state.decks[0]) activeDeckId = state.decks[0].id;
-    cardIndex = 0;
-    isCardFlipped = false;
-    switchView("decks");
-    renderStudyTab();
   });
 
   document.getElementById("viewAllDecksBtn")?.addEventListener("click", () => {

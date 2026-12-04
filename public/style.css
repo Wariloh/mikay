@@ -1305,58 +1305,7 @@ button {
   .inline-form {
     flex-direction: column;
   }
-}
 
-/* Compact Small Phones */
-@media (max-width: 380px) {
-  .main-content {
-    padding-inline: 10px;
-  }
-
-  .panel-card,
-  .dark-card,
-  .hero-banner {
-    padding: 14px;
-    border-radius: 15px;
-  }
-
-  .hero-title {
-    font-size: 1.22rem;
-  }
-
-  .timer-readout {
-    font-size: 2.15rem;
-  }
-}
-
-.hidden {
-  display: none !important;
-}
-
-/* Compact Small Phones */
-@media (max-width: 380px) {
-  .main-content {
-    padding-inline: 10px;
-  }
-
-  .panel-card,
-  .dark-card,
-  .hero-banner {
-    padding: 14px;
-    border-radius: 15px;
-  }
-
-  .hero-title {
-    font-size: 1.22rem;
-  }
-
-  .timer-readout {
-    font-size: 2.15rem;
-  }
-}
-
-/* Mobile Flashcard Fit & Controls */
-@media (max-width: 768px) {
   #studyStage .action-row {
     gap: 8px;
   }
@@ -1385,7 +1334,27 @@ button {
   }
 }
 
+/* Compact Small Phones */
 @media (max-width: 380px) {
+  .main-content {
+    padding-inline: 10px;
+  }
+
+  .panel-card,
+  .dark-card,
+  .hero-banner {
+    padding: 14px;
+    border-radius: 15px;
+  }
+
+  .hero-title {
+    font-size: 1.22rem;
+  }
+
+  .timer-readout {
+    font-size: 2.15rem;
+  }
+
   .flashcard-box {
     padding: 14px;
     min-height: 136px;

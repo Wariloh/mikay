@@ -1,408 +1,407 @@
-const express = require('express');
-const cors = require('cors');
-const fs = require('fs');
-const path = require('path');
-const { Pool } = require('pg');
+const express = require("express");
+const fs = require("fs");
+const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const ADMIN_PIN = process.env.ADMIN_PIN || '1121';
-const DATABASE_URL = process.env.DATABASE_URL || '';
-const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const ADMIN_PIN = process.env.ADMIN_PIN || "1121";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 
-const DATA_DIR = path.join(__dirname, 'data');
-const DB_FILE = path.join(DATA_DIR, 'hub-data.json');
+const DATA_DIR = path.join(__dirname, "data");
+const STATE_FILE = path.join(DATA_DIR, "state.json");
 
-const defaultState = {
-  loveNote: 'Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!',
-  examDate: '',
-  decks: [],
-  notes: [],
-  events: [],
-  dutyTasks: [],
-  progress: {
-    streakDays: [],
-    totalReviews: 0,
-    cards: {},
-    recentLogs: []
-  },
-  processedEventIds: [],
-  lastSyncedAt: null
+const DEFAULT_NOTE =
+  "Proud of you for every duty shift and late-night reviewer, Mikay. One step at a time!";
+
+const DEFAULT_RLE_TASKS = [
+  { id: "rle-1", text: "Check duty uniform, ID, and closed shoes", done: false },
+  { id: "rle-2", text: "Bring stethoscope, penlight, watch with second hand, and black/blue pens", done: false },
+  { id: "rle-3", text: "Review assigned patients' diagnoses and medications", done: false }
+];
+
+const SAMPLE_DECK = {
+  id: "deck-sample-nursing",
+  title: "Nursing Fundamentals & Med-Surg Essentials",
+  examDate: "",
+  cards: [
+    {
+      id: "c-1",
+      front: "Normal serum potassium level",
+      back: "3.5 - 5.0 mEq/L (watch for arrhythmias in hypokalemia or hyperkalemia)"
+    },
+    {
+      id: "c-2",
+      front: "Antidote for heparin overdose",
+      back: "Protamine sulfate"
+    },
+    {
+      id: "c-3",
+      front: "Kussmaul respirations",
+      back: "Deep, rapid breathing often associated with diabetic ketoacidosis (DKA)"
+    },
+    {
+      id: "c-4",
+      front: "Priority action for suspected transfusion reaction",
+      back: "Stop the transfusion immediately, keep IV line open with normal saline, and notify the physician"
+    }
+  ]
 };
+
+function sanitizeEvents(rawEvents) {
+  if (!Array.isArray(rawEvents)) return [];
+  return rawEvents.filter((ev) => {
+    if (!ev || typeof ev !== "object") return false;
+    const title = String(ev.title || "").trim().toLowerCase();
+    return title && !title.includes("thesis proposal");
+  });
+}
 
 function buildContentFromLegacy(note) {
   const parts = [];
-  if (typeof note.body === 'string' && note.body.trim()) {
+  if (typeof note.body === "string" && note.body.trim()) {
     parts.push(note.body.trim());
   }
-  if (Array.isArray(note.checklist)) {
-    for (const item of note.checklist) {
-      if (item && String(item.text || '').trim()) {
-        parts.push(`${item.done ? '[x]' : '[ ]'} ${String(item.text).trim()}`);
+  if (Array.isArray(note.blocks)) {
+    for (const b of note.blocks) {
+      if (!b || typeof b !== "object") continue;
+      if (b.type === "checklist") {
+        parts.push(`${b.done ? "[x]" : "[ ]"} ${String(b.text || "").trim()}`);
+      } else if (String(b.text || "").trim()) {
+        parts.push(String(b.text).trim());
       }
     }
   }
-  return parts.join('\n');
+  if (Array.isArray(note.checklist)) {
+    for (const item of note.checklist) {
+      if (item && String(item.text || "").trim()) {
+        parts.push(`${item.done ? "[x]" : "[ ]"} ${String(item.text).trim()}`);
+      }
+    }
+  }
+  return parts.join("\n");
 }
 
 function normalizeNotes(rawNotes) {
   if (!Array.isArray(rawNotes)) return [];
   return rawNotes
-    .filter((n) => n && typeof n === 'object')
-    .map((n, idx) => {
-      const content =
-        typeof n.content === 'string' ? n.content : buildContentFromLegacy(n);
-      const checklist = Array.isArray(n.checklist)
-        ? n.checklist
-            .filter((item) => item && typeof item === 'object')
-            .map((item, cIdx) => ({
-              id: String(item.id || `chk-${Date.now()}-${idx}-${cIdx}`),
-              text: String(item.text || ''),
-              done: Boolean(item.done)
-            }))
-            .filter((item) => item.text.trim().length > 0)
-        : [];
-
-      return {
-        id: String(n.id || `note-${Date.now()}-${idx}`),
-        title: String(n.title || 'Untitled Note'),
-        content,
-        body: typeof n.body === 'string' ? n.body : content,
-        checklist,
-        updatedAt: n.updatedAt || new Date().toISOString()
-      };
-    });
+    .filter((n) => n && typeof n === "object")
+    .map((n, idx) => ({
+      id: String(n.id || `note-${Date.now()}-${idx}`),
+      title: String(n.title || "Untitled Note").trim() || "Untitled Note",
+      content: typeof n.content === "string" ? n.content : buildContentFromLegacy(n),
+      updatedAt: n.updatedAt || new Date().toISOString()
+    }));
 }
 
-function normalizeState(raw) {
-  const parsed = raw && typeof raw === 'object' ? raw : {};
-  const prog = parsed.progress && typeof parsed.progress === 'object' ? parsed.progress : {};
+function normalizeDutyTasks(rawTasks) {
+  if (!Array.isArray(rawTasks)) return DEFAULT_RLE_TASKS.map((t) => ({ ...t }));
+  const cleaned = rawTasks
+    .filter((t) => t && typeof t === "object" && String(t.text || "").trim())
+    .map((t, idx) => ({
+      id: String(t.id || `rle-${Date.now()}-${idx}`),
+      text: String(t.text).trim(),
+      done: Boolean(t.done)
+    }));
+  return cleaned.length ? cleaned : DEFAULT_RLE_TASKS.map((t) => ({ ...t }));
+}
+
+function createInitialServerState() {
   return {
-    loveNote: typeof parsed.loveNote === 'string' && parsed.loveNote.trim() ? parsed.loveNote : defaultState.loveNote,
-    examDate: typeof parsed.examDate === 'string' ? parsed.examDate : '',
-    decks: Array.isArray(parsed.decks) ? parsed.decks : [],
-    notes: normalizeNotes(parsed.notes),
-    dutyTasks: Array.isArray(parsed.dutyTasks) ? parsed.dutyTasks : [],
-    events: Array.isArray(parsed.events) ? parsed.events : [],
+    loveNote: DEFAULT_NOTE,
+    examDate: "",
+    decks: [SAMPLE_DECK],
+    notes: [],
+    dutyTasks: DEFAULT_RLE_TASKS.map((t) => ({ ...t })),
+    events: [],
     progress: {
-      streakDays: Array.isArray(prog.streakDays) ? prog.streakDays : [],
-      totalReviews: Number(prog.totalReviews) || 0,
-      cards: prog.cards && typeof prog.cards === 'object' ? prog.cards : {},
-      recentLogs: Array.isArray(prog.recentLogs) ? prog.recentLogs : []
+      streakDays: [],
+      totalReviews: 0,
+      cards: {},
+      recentLogs: []
     },
-    processedEventIds: Array.isArray(parsed.processedEventIds) ? parsed.processedEventIds : [],
-    lastSyncedAt: parsed.lastSyncedAt || null
+    lastSyncedAt: null
   };
 }
 
-let pool = null;
-if (DATABASE_URL) {
-  pool = new Pool({
-    connectionString: DATABASE_URL,
-    ssl: { rejectUnauthorized: false }
-  });
-}
-
-async function initStorage() {
-  if (pool) {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS mikay_hub_state (
-        id TEXT PRIMARY KEY,
-        payload JSONB NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-    `);
-    const existing = await pool.query(`SELECT payload FROM mikay_hub_state WHERE id = 'main'`);
-    if (existing.rowCount === 0) {
-      await pool.query(
-        `INSERT INTO mikay_hub_state (id, payload) VALUES ('main', $1::jsonb)`,
-        [JSON.stringify(defaultState)]
-      );
-    }
-  } else {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    if (!fs.existsSync(DB_FILE)) {
-      fs.writeFileSync(DB_FILE, JSON.stringify(defaultState, null, 2));
-    }
+function ensureDataStore() {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(STATE_FILE)) {
+    fs.writeFileSync(STATE_FILE, JSON.stringify(createInitialServerState(), null, 2), "utf8");
   }
 }
 
-async function readState() {
-  if (pool) {
-    const res = await pool.query(`SELECT payload FROM mikay_hub_state WHERE id = 'main'`);
-    return normalizeState(res.rows[0]?.payload);
-  }
+function readServerState() {
+  ensureDataStore();
   try {
-    return normalizeState(JSON.parse(fs.readFileSync(DB_FILE, 'utf8')));
+    const raw = fs.readFileSync(STATE_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    const base = createInitialServerState();
+    return {
+      loveNote: typeof parsed.loveNote === "string" && parsed.loveNote.trim() ? parsed.loveNote.trim() : base.loveNote,
+      examDate: typeof parsed.examDate === "string" ? parsed.examDate : "",
+      decks: Array.isArray(parsed.decks) && parsed.decks.length ? parsed.decks : base.decks,
+      notes: normalizeNotes(parsed.notes),
+      dutyTasks: normalizeDutyTasks(parsed.dutyTasks),
+      events: sanitizeEvents(parsed.events),
+      progress: {
+        streakDays: Array.isArray(parsed.progress?.streakDays) ? parsed.progress.streakDays : [],
+        totalReviews: Number(parsed.progress?.totalReviews) || 0,
+        cards: parsed.progress?.cards && typeof parsed.progress.cards === "object" ? parsed.progress.cards : {},
+        recentLogs: Array.isArray(parsed.progress?.recentLogs) ? parsed.progress.recentLogs : []
+      },
+      lastSyncedAt: parsed.lastSyncedAt || null
+    };
   } catch {
-    return normalizeState(defaultState);
+    return createInitialServerState();
   }
 }
 
-function sanitizeForPgJson(jsonStr) {
-  return jsonStr
-    .replace(/\\u0000/g, '')
-    .replace(/\\u[dD][89a-fA-F][0-9a-fA-F]{2}/g, '');
+function writeServerState(nextState) {
+  ensureDataStore();
+  fs.writeFileSync(STATE_FILE, JSON.stringify(nextState, null, 2), "utf8");
 }
 
-async function writeState(data) {
-  const clean = normalizeState(data);
-  if (pool) {
-    await pool.query(
-      `INSERT INTO mikay_hub_state (id, payload, updated_at)
-       VALUES ('main', $1::jsonb, NOW())
-       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
-      [sanitizeForPgJson(JSON.stringify(clean))]
-    );
-    return;
-  }
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(DB_FILE, JSON.stringify(clean, null, 2));
-}
+function applySyncEvent(db, ev) {
+  if (!ev || typeof ev !== "object") return;
+  const type = ev.type;
+  const payload = ev.payload && typeof ev.payload === "object" ? ev.payload : {};
 
-function parseCardJsonLoose(rawText) {
-  const trimmed = String(rawText || '').trim();
-  const fenced = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-  try {
-    return JSON.parse(fenced);
-  } catch {
-    const start = fenced.indexOf('[');
-    const end = fenced.lastIndexOf(']');
-    if (start !== -1 && end !== -1 && end > start) {
-      return JSON.parse(fenced.slice(start, end + 1));
+  if (type === "DECK_CREATED" && payload.deck && typeof payload.deck === "object") {
+    const exists = db.decks.some((d) => d.id === payload.deck.id);
+    if (!exists) {
+      db.decks.unshift(payload.deck);
+    } else {
+      db.decks = db.decks.map((d) => (d.id === payload.deck.id ? payload.deck : d));
     }
-    throw new Error('Invalid JSON returned by model');
-  }
-}
-
-app.use(cors());
-app.use(express.json({ limit: '2mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
-
-app.post('/api/generate-cards', async (req, res) => {
-  try {
-    if (!GEMINI_API_KEY) {
-      return res.status(503).json({ ok: false, message: 'GEMINI_API_KEY is not configured' });
+    if (typeof payload.examDate === "string" && payload.examDate) {
+      db.examDate = payload.examDate;
     }
-
-    const text = String(req.body?.text || '').slice(0, 20000).trim();
-    const limit = Math.min(50, Math.max(5, Number(req.body?.limit) || 20));
-    if (!text) {
-      return res.status(400).json({ ok: false, message: 'Reviewer text is required' });
+  } else if (type === "DECK_DELETED" && payload.deckId) {
+    db.decks = Array.isArray(payload.decks)
+      ? payload.decks
+      : db.decks.filter((d) => d.id !== payload.deckId);
+  } else if (type === "CARD_DELETED" && payload.deckId && payload.cardId) {
+    if (Array.isArray(payload.decks)) {
+      db.decks = payload.decks;
+    } else {
+      db.decks = db.decks.map((d) =>
+        d.id === payload.deckId
+          ? { ...d, cards: (d.cards || []).filter((c) => c.id !== payload.cardId) }
+          : d
+      );
     }
+  } else if (type === "CARD_REVIEW") {
+    const cardId = String(payload.cardId || "");
+    const isCorrect = Boolean(payload.isCorrect);
+    const dateKey = String(payload.dateKey || new Date().toISOString().slice(0, 10));
+    const timestamp = payload.timestamp || new Date().toISOString();
 
-    const model = 'gemini-3.5-flash-lite';
-    const prompt = [
-      `Create up to ${limit} clean, clear study flashcards from the notes below.`,
-      `Each "front" must be a clear question or concept, and each "back" must be a complete, accurate answer.`,
-      `Ignore headers, slide numbers, and fragmented sentences. Return ONLY a JSON array of {"front":"...","back":"..."} items.`,
-      `Notes:\n${text}`
-    ].join('\n\n');
+    if (!db.progress.streakDays.includes(dateKey)) {
+      db.progress.streakDays.push(dateKey);
+    }
+    db.progress.totalReviews = (Number(db.progress.totalReviews) || 0) + 1;
 
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': GEMINI_API_KEY
-        },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.2
-          }
-        })
+    if (cardId) {
+      if (!db.progress.cards[cardId]) {
+        db.progress.cards[cardId] = {
+          correct: 0,
+          missed: 0,
+          front: String(payload.cardFront || ""),
+          deckTitle: String(payload.deckTitle || "")
+        };
       }
-    );
-
-    if (!response.ok) {
-      const details = await response.text();
-      console.error('Gemini API non-OK response:', response.status, details);
-      return res.status(response.status).json({ ok: false, message: 'Gemini API error', details });
+      if (isCorrect) db.progress.cards[cardId].correct += 1;
+      else db.progress.cards[cardId].missed += 1;
     }
+
+    db.progress.recentLogs.unshift({
+      deckTitle: String(payload.deckTitle || "Deck"),
+      cardFront: String(payload.cardFront || "Flashcard"),
+      result: isCorrect ? "Got It" : "Needs Review",
+      timestamp
+    });
+    db.progress.recentLogs = db.progress.recentLogs.slice(0, 30);
+  } else if (type === "NOTES_UPDATE" && Array.isArray(payload.notes)) {
+    db.notes = normalizeNotes(payload.notes);
+  } else if (type === "RLE_UPDATE" && Array.isArray(payload.dutyTasks)) {
+    db.dutyTasks = normalizeDutyTasks(payload.dutyTasks);
+  } else if (type === "EVENTS_UPDATE" && Array.isArray(payload.events)) {
+    db.events = sanitizeEvents(payload.events);
+  }
+}
+
+function parseJsonArrayFromText(rawText) {
+  const cleaned = String(rawText || "")
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed?.cards)) return parsed.cards;
+  } catch {
+    const match = cleaned.match(/\[[\s\S]*\]/);
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[0]);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // Ignore malformed JSON substring
+      }
+    }
+  }
+  return [];
+}
+
+app.use(express.json({ limit: "2mb" }));
+app.use(express.static(__dirname));
+
+app.get("/api/health", (req, res) => {
+  res.json({ ok: true, aiConfigured: Boolean(GEMINI_API_KEY) });
+});
+
+app.get("/api/state", (req, res) => {
+  const db = readServerState();
+  res.json(db);
+});
+
+app.post("/api/sync", (req, res) => {
+  const db = readServerState();
+  const events = Array.isArray(req.body?.events) ? req.body.events : [];
+  const snapshot = req.body?.snapshot && typeof req.body.snapshot === "object" ? req.body.snapshot : null;
+
+  for (const ev of events) {
+    applySyncEvent(db, ev);
+  }
+
+  if (snapshot) {
+    if (Array.isArray(snapshot.decks) && snapshot.decks.length) db.decks = snapshot.decks;
+    if (Array.isArray(snapshot.notes)) db.notes = normalizeNotes(snapshot.notes);
+    if (Array.isArray(snapshot.dutyTasks)) db.dutyTasks = normalizeDutyTasks(snapshot.dutyTasks);
+    if (typeof snapshot.examDate === "string" && snapshot.examDate) db.examDate = snapshot.examDate;
+    if (Array.isArray(snapshot.events)) db.events = sanitizeEvents(snapshot.events);
+  }
+
+  db.lastSyncedAt = new Date().toISOString();
+  writeServerState(db);
+
+  res.json({
+    ok: true,
+    loveNote: db.loveNote,
+    lastSyncedAt: db.lastSyncedAt
+  });
+});
+
+app.post("/api/generate-cards", async (req, res) => {
+  const text = String(req.body?.text || "").trim();
+  const limit = Math.min(50, Math.max(5, Number(req.body?.limit) || 20));
+
+  if (!text) {
+    return res.status(400).json({ ok: false, message: "Reviewer text is required." });
+  }
+
+  if (!GEMINI_API_KEY) {
+    return res.status(503).json({
+      ok: false,
+      message: "GEMINI_API_KEY is not configured on the server."
+    });
+  }
+
+  const prompt = [
+    `Create up to ${limit} concise, high-yield study flashcards from the following reviewer text.`,
+    `Return ONLY a valid JSON array of objects with "front" and "back" strings. No markdown, no extra commentary.`,
+    ``,
+    `Reviewer text:`,
+    text.slice(0, 18000)
+  ].join("\n");
+
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.35
+        }
+      })
+    });
 
     const data = await response.json();
-    const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
-    const parsed = parseCardJsonLoose(rawJson);
+    if (!response.ok) {
+      return res.status(response.status).json({
+        ok: false,
+        message: data?.error?.message || `Gemini API error (${response.status})`
+      });
+    }
 
-    const cards = (Array.isArray(parsed) ? parsed : [])
-      .map((item, idx) => ({
-        id: `fc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        front: String(item?.front || '').trim(),
-        back: String(item?.back || '').trim()
-      }))
-      .filter((c) => c.front && c.back)
-      .slice(0, limit);
+    const modelText =
+      data?.candidates?.[0]?.content?.parts
+        ?.map((p) => (typeof p?.text === "string" ? p.text : ""))
+        .join("\n") || "";
+
+    const rawCards = parseJsonArrayFromText(modelText);
+    const cards = rawCards
+      .filter((c) => c && String(c.front || "").trim() && String(c.back || "").trim())
+      .slice(0, limit)
+      .map((c, idx) => ({
+        id: `ai-fc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        front: String(c.front).trim(),
+        back: String(c.back).trim()
+      }));
+
+    if (!cards.length) {
+      return res.status(422).json({
+        ok: false,
+        message: "Gemini returned no valid flashcards from that text."
+      });
+    }
 
     return res.json({ ok: true, cards });
   } catch (err) {
-    console.error('POST /api/generate-cards error:', err);
-    return res.status(500).json({ ok: false, message: 'Failed to generate flashcards' });
-  }
-});
-
-app.get('/api/state', async (req, res) => {
-  try {
-    const db = await readState();
-    res.json({
-      loveNote: db.loveNote,
-      examDate: db.examDate,
-      decks: db.decks,
-      notes: db.notes,
-      dutyTasks: db.dutyTasks,
-      events: db.events,
-      progress: db.progress,
-      lastSyncedAt: db.lastSyncedAt
+    return res.status(500).json({
+      ok: false,
+      message: err?.message || "Failed to contact Gemini API."
     });
-  } catch (err) {
-    console.error('GET /api/state error:', err);
-    res.status(500).json({ ok: false, message: 'Failed to load state' });
   }
 });
 
-app.post('/api/sync', async (req, res) => {
-  try {
-    const { events = [], snapshot } = req.body || {};
-    const db = await readState();
-    const processedSet = new Set(db.processedEventIds || []);
-    let appliedCount = 0;
-
-    for (const ev of events) {
-      if (!ev || !ev.eventId || processedSet.has(ev.eventId)) continue;
-
-      if (ev.type === 'CARD_REVIEW' && ev.payload) {
-        const { cardId, deckTitle, cardFront, isCorrect, dateKey, timestamp } = ev.payload;
-        if (dateKey && !db.progress.streakDays.includes(dateKey)) {
-          db.progress.streakDays.push(dateKey);
-        }
-        db.progress.totalReviews += 1;
-
-        if (cardId) {
-          if (!db.progress.cards[cardId]) {
-            db.progress.cards[cardId] = {
-              correct: 0,
-              missed: 0,
-              front: cardFront || '',
-              deckTitle: deckTitle || ''
-            };
-          }
-          if (isCorrect) db.progress.cards[cardId].correct += 1;
-          else db.progress.cards[cardId].missed += 1;
-        }
-
-        db.progress.recentLogs.unshift({
-          deckTitle: deckTitle || 'Study Deck',
-          cardFront: cardFront || 'Flashcard',
-          result: isCorrect ? 'Got It' : 'Needs Review',
-          timestamp: timestamp || new Date().toISOString()
-        });
-        db.progress.recentLogs = db.progress.recentLogs.slice(0, 50);
-      }
-
-      if (ev.type === 'RLE_UPDATE' && ev.payload && Array.isArray(ev.payload.dutyTasks)) {
-        db.dutyTasks = ev.payload.dutyTasks;
-      }
-
-      if (ev.type === 'NOTES_UPDATE' && ev.payload && Array.isArray(ev.payload.notes)) {
-        db.notes = normalizeNotes(ev.payload.notes);
-      }
-
-      if (ev.type === 'DECK_CREATED' && ev.payload && ev.payload.deck) {
-        const incoming = ev.payload.deck;
-        if (!db.decks.some((d) => d.id === incoming.id)) {
-          db.decks.unshift(incoming);
-        }
-        if (typeof ev.payload.examDate === 'string' && ev.payload.examDate) {
-          db.examDate = ev.payload.examDate;
-        }
-      }
-
-      if ((ev.type === 'DECK_DELETED' || ev.type === 'CARD_DELETED') && ev.payload && Array.isArray(ev.payload.decks)) {
-        db.decks = ev.payload.decks;
-      }
-
-      processedSet.add(ev.eventId);
-      appliedCount += 1;
-    }
-
-    if (snapshot && typeof snapshot === 'object') {
-      if (Array.isArray(snapshot.events)) db.events = snapshot.events;
-      if (Array.isArray(snapshot.decks)) db.decks = snapshot.decks;
-      if (Array.isArray(snapshot.notes)) db.notes = normalizeNotes(snapshot.notes);
-      if (Array.isArray(snapshot.dutyTasks)) db.dutyTasks = snapshot.dutyTasks;
-      if (typeof snapshot.examDate === 'string' && snapshot.examDate) db.examDate = snapshot.examDate;
-    }
-
-    db.processedEventIds = Array.from(processedSet).slice(-1000);
-    db.lastSyncedAt = new Date().toISOString();
-
-    await writeState(db);
-
-    res.json({
-      ok: true,
-      appliedCount,
-      lastSyncedAt: db.lastSyncedAt,
-      loveNote: db.loveNote
-    });
-  } catch (err) {
-    console.error('POST /api/sync error:', err);
-    res.status(500).json({ ok: false, message: 'Failed to sync progress' });
+app.post("/api/admin/dashboard", (req, res) => {
+  const pin = String(req.body?.pin || "").trim();
+  if (pin !== ADMIN_PIN) {
+    return res.status(401).json({ ok: false, message: "Invalid Admin PIN" });
   }
+  const db = readServerState();
+  return res.json({ ok: true, data: db });
 });
 
-app.post('/api/admin/dashboard', async (req, res) => {
-  try {
-    const { pin } = req.body || {};
-    if (pin !== ADMIN_PIN) {
-      return res.status(401).json({ ok: false, message: 'Invalid Admin PIN' });
-    }
-    const db = await readState();
-    res.json({
-      ok: true,
-      data: {
-        loveNote: db.loveNote,
-        examDate: db.examDate,
-        decks: db.decks,
-        notes: db.notes,
-        dutyTasks: db.dutyTasks,
-        progress: db.progress,
-        lastSyncedAt: db.lastSyncedAt
-      }
-    });
-  } catch (err) {
-    console.error('POST /api/admin/dashboard error:', err);
-    res.status(500).json({ ok: false, message: 'Failed to load admin dashboard' });
+app.post("/api/admin/note", (req, res) => {
+  const pin = String(req.body?.pin || "").trim();
+  const loveNote = String(req.body?.loveNote || "").trim();
+  if (pin !== ADMIN_PIN) {
+    return res.status(401).json({ ok: false, message: "Invalid Admin PIN" });
   }
-});
-
-app.post('/api/admin/note', async (req, res) => {
-  try {
-    const { pin, loveNote } = req.body || {};
-    if (pin !== ADMIN_PIN) {
-      return res.status(401).json({ ok: false, message: 'Invalid Admin PIN' });
-    }
-    if (!loveNote || !String(loveNote).trim()) {
-      return res.status(400).json({ ok: false, message: 'Note cannot be empty' });
-    }
-    const db = await readState();
-    db.loveNote = String(loveNote).trim();
-    await writeState(db);
-    res.json({ ok: true, loveNote: db.loveNote });
-  } catch (err) {
-    console.error('POST /api/admin/note error:', err);
-    res.status(500).json({ ok: false, message: 'Failed to update note' });
+  if (!loveNote) {
+    return res.status(400).json({ ok: false, message: "Note cannot be empty" });
   }
-});
 
-initStorage()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log(`MIKAY STUDY HUB server running on http://localhost:${PORT} (${pool ? 'Neon Postgres' : 'Local JSON'})`);
-    });
-  })
-  .catch((err) => {
-    console.error('Database initialization failed:', err);
-    process.exit(1);
+  const db = readServerState();
+  db.loveNote = loveNote;
+  db.lastSyncedAt = new Date().toISOString();
+  writeServerState(db);
+
+  return res.json({
+    ok: true,
+    loveNote: db.loveNote,
+    lastSyncedAt: db.lastSyncedAt
   });
+});
+
+app.listen(PORT, () => {
+  ensureDataStore();
+  console.log(`MIKAY STUDY HUB running at http://localhost:${PORT}`);
+});
