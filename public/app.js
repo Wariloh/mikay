@@ -109,6 +109,7 @@ let syncQueue = loadQueue();
 let activeDeckId = state.decks[0]?.id || null;
 let cardIndex = 0;
 let isCardFlipped = false;
+let maxFlashcardsLimit = 20;
 let adminPinCache = "";
 
 // Pomodoro state
@@ -303,7 +304,7 @@ async function hydrateFromServer() {
       state.progress = {
         streakDays: Array.isArray(remote.progress.streakDays) ? remote.progress.streakDays : state.progress.streakDays,
         totalReviews: Number(remote.progress.totalReviews) || state.progress.totalReviews,
-        cards: remote.progress.cards || state.progress.cards,
+        cards: remote.progress.cards || remote.progress.cards,
         recentLogs: Array.isArray(remote.progress.recentLogs) ? remote.progress.recentLogs : state.progress.recentLogs
       };
     }
@@ -353,44 +354,107 @@ function openCreateDeckPanel() {
   document.getElementById("deckNameInput")?.focus();
 }
 
-// Reviewer Parsing (.txt, .md, .csv or pasted text)
-function parseReviewerNotes(rawText) {
-  const lines = String(rawText || "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+// Smart Reviewer Analyzer & Card Builder (10-100 card limit)
+function analyzeAndBuildCards(rawText, limit = maxFlashcardsLimit) {
+  const safeLimit = Math.min(100, Math.max(10, Number(limit) || 20));
+  const rawLines = String(rawText || "").split(/\r?\n/);
+  const lines = rawLines
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => {
+      if (!line) return false;
+      if (/^(page\s*\d+|slide\s*\d+|\d+\s*\/\s*\d+)$/i.test(line)) return false;
+      return true;
+    });
+
+  const hasPipes = lines.some((l) => l.includes("|"));
+  const hasQa = lines.some((l) => /^(q|a)\s*[:\-–—]/i.test(l));
+  const hasDefs = lines.some((l) => /^[^:\-–—]{2,85}?\s*(?::|\s[-–—])\s+.+$/.test(l));
+  const mode = hasPipes ? "pipe" : hasQa ? "qa" : hasDefs ? "definition" : "freeform";
 
   const cards = [];
-  lines.forEach((line, idx) => {
-    let front = "";
-    let back = "";
+  let currentFront = "";
+  let currentBackParts = [];
+
+  const pushCard = (front, back) => {
+    const cleanFront = String(front || "").trim();
+    const cleanBack = String(back || "").replace(/\s+/g, " ").trim();
+    if (!cleanFront || !cleanBack) return;
+    if (cleanFront.toLowerCase() === cleanBack.toLowerCase()) return;
+
+    cards.push({
+      id: `card-${Date.now()}-${cards.length}-${Math.random().toString(36).slice(2, 6)}`,
+      front: cleanFront,
+      back: cleanBack
+    });
+  };
+
+  const flush = () => {
+    if (currentFront && currentBackParts.length) {
+      pushCard(currentFront, currentBackParts.join(" "));
+    }
+    currentFront = "";
+    currentBackParts = [];
+  };
+
+  for (const line of lines) {
+    if (/^q\s*[:\-–—]\s*/i.test(line)) {
+      flush();
+      currentFront = line.replace(/^q\s*[:\-–—]\s*/i, "").trim();
+      continue;
+    }
+
+    if (/^a\s*[:\-–—]\s*/i.test(line)) {
+      const ans = line.replace(/^a\s*[:\-–—]\s*/i, "").trim();
+      if (currentFront) {
+        currentBackParts.push(ans);
+      } else if (cards.length) {
+        cards[cards.length - 1].back = `${cards[cards.length - 1].back} ${ans}`.trim();
+      }
+      continue;
+    }
 
     if (line.includes("|")) {
-      const parts = line.split("|");
-      front = parts[0].trim();
-      back = parts.slice(1).join("|").trim();
-    } else if (line.includes(",")) {
-      const match = line.match(/^"?(.*?)"?\s*,\s*"?(.*?)"?$/);
-      if (match) {
-        front = match[1].trim();
-        back = match[2].trim();
-      }
-    } else if (/^[^:]{2,70}:\s+.+/.test(line)) {
-      const colonIdx = line.indexOf(":");
-      front = line.slice(0, colonIdx).trim();
-      back = line.slice(colonIdx + 1).trim();
+      flush();
+      const [rawFront, ...rest] = line.split("|");
+      pushCard(rawFront, rest.join(" | "));
+      continue;
     }
 
-    if (front && back) {
-      cards.push({
-        id: `card-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        front,
-        back
-      });
+    const defMatch = line.match(/^([^:\-–—]{2,85}?)\s*(?::|\s[-–—])\s+(.+)$/);
+    const isRatioOrTime = defMatch && /^\d+$/.test(defMatch[1].trim()) && /^\d+$/.test(defMatch[2].trim());
+    if (defMatch && !isRatioOrTime && mode !== "freeform") {
+      flush();
+      currentFront = defMatch[1].trim();
+      currentBackParts = [defMatch[2].trim()];
+      continue;
     }
-  });
 
-  return cards;
+    const isContinuation =
+      /^[a-z•\-*–—]/.test(line) ||
+      (currentFront && currentBackParts.length > 0 && line.length > 55 && !line.endsWith(":"));
+
+    if (currentFront && (currentBackParts.length === 0 || isContinuation)) {
+      currentBackParts.push(line.replace(/^[•\-*]\s*/, ""));
+      continue;
+    }
+
+    const isHeading = line.length <= 85 && !/[.!?]$/.test(line);
+    if (isHeading) {
+      flush();
+      currentFront = line;
+    } else if (currentFront) {
+      currentBackParts.push(line);
+    } else if (cards.length) {
+      cards[cards.length - 1].back = `${cards[cards.length - 1].back} ${line}`.trim();
+    }
+  }
+
+  flush();
+  return cards.slice(0, safeLimit);
+}
+
+function parseReviewerNotes(rawText) {
+  return analyzeAndBuildCards(rawText, maxFlashcardsLimit);
 }
 
 function getDeckMasteryPercent(deck) {
@@ -534,21 +598,40 @@ function renderStudyTab() {
     return;
   }
 
-  if (cardIndex >= deck.cards.length) cardIndex = 0;
-  const card = deck.cards[cardIndex];
+  const visibleCards = deck.cards.slice(0, maxFlashcardsLimit);
+  if (cardIndex >= visibleCards.length) cardIndex = 0;
+  const card = visibleCards[cardIndex];
   titleEl.textContent = deck.title;
   badgeEl.textContent = `${getDeckMasteryPercent(deck)}% mastered`;
 
   stageEl.innerHTML = `
-    <div class="action-row" style="justify-content: flex-end; margin-bottom: 10px;">
+    <div class="action-row" style="justify-content: space-between; align-items: center; margin-bottom: 10px;">
+      <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem;">
+        <span>Cards: <strong id="cardLimitValue">${maxFlashcardsLimit}</strong> (10–100)</span>
+        <input
+          type="range"
+          id="cardCountSlider"
+          min="10"
+          max="100"
+          value="${maxFlashcardsLimit}"
+          style="width:120px; min-height:24px;"
+        />
+      </label>
       <button type="button" id="deleteDeckBtn" class="mini-btn">Delete Deck</button>
     </div>
+
     <div id="flashcardBox" class="flashcard-box" role="button" tabindex="0" aria-label="Flip flashcard">
-      <div class="card-side-label">${isCardFlipped ? "Answer" : "Question"} (${cardIndex + 1} of ${deck.cards.length}) • Tap to flip</div>
+      <div class="card-side-label">${isCardFlipped ? "Answer" : "Question"} (${cardIndex + 1} of ${visibleCards.length}) • Tap to flip</div>
       <p class="card-main-text">${escapeHtml(isCardFlipped ? card.back : card.front)}</p>
     </div>
-    <div class="action-row">
+
+    <div class="action-row" style="margin-bottom: 10px;">
+      <button type="button" id="prevCardBtn" class="secondary-btn">← Previous</button>
+      <button type="button" id="nextCardBtn" class="secondary-btn">Next →</button>
       <button type="button" id="flipCardBtn" class="secondary-btn">Flip Card</button>
+    </div>
+
+    <div class="action-row">
       <button type="button" id="markGotItBtn" class="primary-btn">Got It ✓</button>
       <button type="button" id="markReviewBtn" class="secondary-btn">Review Again ↻</button>
       <button type="button" id="deleteCardBtn" class="mini-btn">Delete Card</button>
@@ -568,6 +651,31 @@ function renderStudyTab() {
     }
   });
   document.getElementById("flipCardBtn")?.addEventListener("click", toggleFlip);
+
+  document.getElementById("prevCardBtn")?.addEventListener("click", () => {
+    cardIndex = (cardIndex - 1 + visibleCards.length) % visibleCards.length;
+    isCardFlipped = false;
+    renderStudyTab();
+  });
+
+  document.getElementById("nextCardBtn")?.addEventListener("click", () => {
+    cardIndex = (cardIndex + 1) % visibleCards.length;
+    isCardFlipped = false;
+    renderStudyTab();
+  });
+
+  document.getElementById("cardCountSlider")?.addEventListener("input", (e) => {
+    maxFlashcardsLimit = Math.min(100, Math.max(10, Number(e.target.value) || 20));
+    const valEl = document.getElementById("cardLimitValue");
+    if (valEl) valEl.textContent = String(maxFlashcardsLimit);
+  });
+
+  document.getElementById("cardCountSlider")?.addEventListener("change", () => {
+    cardIndex = 0;
+    isCardFlipped = false;
+    renderStudyTab();
+  });
+
   document.getElementById("deleteDeckBtn")?.addEventListener("click", () => {
     deleteDeckById(deck.id);
   });
@@ -615,7 +723,7 @@ function renderStudyTab() {
       timestamp
     });
 
-    cardIndex = (cardIndex + 1) % deck.cards.length;
+    cardIndex = (cardIndex + 1) % visibleCards.length;
     isCardFlipped = false;
     renderStudyTab();
   };
@@ -1023,257 +1131,385 @@ function setupDeckCreation() {
 // Events Display (Study Hub Box + Events Tab + Sidebar Next Event)
 function renderHubEvents() {
   const box = document.getElementById("studyHubEventsBox");
-  const content = document.getElementById("hubEventsContent");
-  const countEl = document.getElementById("hubEventsCount");
-  const manageList = document.getElementById("manageEventsList");
-  const nextEventLabel = document.getElementById("nextEventLabel");
-  const hubView = document.getElementById("view-hub");
+  const container = document.getElementById("hubEventsPreview");
+  const nextEventSub = document.getElementById("sidebarNextEvent");
+  const events = getEventsData()
+    .slice()
+    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+
+  if (nextEventSub) {
+    if (!events.length) {
+      nextEventSub.textContent = "Next Event: None scheduled";
+    } else {
+      const first = events[0];
+      const days = getDaysUntilEvent(first.date);
+      const when =
+        days === 0 ? "Today" : days === 1 ? "Tomorrow" : days > 1 ? `in ${days} days` : first.date || "";
+      nextEventSub.textContent = `Next Event: ${first.title}${when ? ` (${when})` : ""}`;
+    }
+  }
+
+  if (!box && !container) return;
+
+  if (!events.length) {
+    if (box) {
+      box.innerHTML = `<p class="empty-events-cute">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
+    } else if (container) {
+      container.innerHTML = `<p class="empty-events-cute">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
+    }
+    return;
+  }
+
+  const html = `
+    <ul class="events-list compact">
+      ${events
+        .slice(0, 4)
+        .map((ev) => {
+          const days = getDaysUntilEvent(ev.date);
+          const badge =
+            days === 0
+              ? "Today"
+              : days === 1
+              ? "Tomorrow"
+              : days > 1
+              ? `In ${days}d`
+              : "Past";
+          return `
+            <li class="event-item">
+              <div>
+                <strong>${escapeHtml(ev.title)}</strong>
+                <div class="muted-text">${escapeHtml(ev.date || "")}${ev.notes ? ` • ${escapeHtml(ev.notes)}` : ""}</div>
+              </div>
+              <span class="pill-tag">${escapeHtml(badge)}</span>
+            </li>
+          `;
+        })
+        .join("")}
+    </ul>
+  `;
+
+  if (box) box.innerHTML = html;
+  if (container) container.innerHTML = html;
+}
+
+function renderEventsTab() {
+  const list = document.getElementById("eventsList");
+  if (!list) return;
 
   const events = getEventsData()
     .slice()
-    .sort((a, b) => getDaysUntilEvent(a.date) - getDaysUntilEvent(b.date));
+    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
 
-  if (countEl) countEl.textContent = String(events.length);
-
-  if (nextEventLabel) {
-    const upcoming = events.find((ev) => getDaysUntilEvent(ev.date) >= 0);
-    if (!upcoming) {
-      nextEventLabel.textContent = "No upcoming events";
-    } else {
-      const d = getDaysUntilEvent(upcoming.date);
-      nextEventLabel.textContent =
-        d === 0 ? `Today: ${upcoming.title}` : `In ${d}d: ${upcoming.title}`;
-    }
+  if (!events.length) {
+    list.innerHTML = `<p class="empty-events-cute">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
+    return;
   }
 
-  const isStudyHubActive = hubView
-    ? !hubView.classList.contains("hidden") && hubView.classList.contains("active")
-    : true;
-
-  if (box) {
-    box.style.display = isStudyHubActive ? "" : "none";
-  }
-
-  if (content) {
-    if (!events.length) {
-      content.innerHTML = `<p class="muted-text" style="margin:4px 0;">${escapeHtml(CUTE_EMPTY_EVENTS_MSG)}</p>`;
-    } else {
-      content.innerHTML = `<ul class="checklist-list">${events
-        .map((ev) => {
-          const d = getDaysUntilEvent(ev.date);
-          const tag = d < 0 ? "Done" : d === 0 ? "Today" : `In ${d}d`;
-          return `<li class="checklist-item"><span><strong>${escapeHtml(ev.title)}</strong> <small class="muted-text">(${escapeHtml(ev.date)})</small></span><span class="pill-tag">${escapeHtml(tag)}</span></li>`;
-        })
-        .join("")}</ul>`;
-    }
-  }
-
-  if (manageList) {
-    manageList.innerHTML = events.length
-      ? events
-          .map(
-            (ev) =>
-              `<li class="checklist-item"><span><strong>${escapeHtml(ev.title)}</strong> — ${escapeHtml(ev.date)} (${Number(ev.remindDaysBefore ?? 0)}d before)</span><button type="button" class="mini-btn" data-del-evt="${escapeHtml(ev.id)}">✕</button></li>`
-          )
-          .join("")
-      : `<li class="checklist-item"><span class="muted-text">No events added yet.</span></li>`;
-
-    manageList.querySelectorAll("[data-del-evt]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        setEventsData(getEventsData().filter((x) => x.id !== btn.dataset.delEvt));
-        saveAndSyncEvents();
-        renderHubEvents();
-        renderAssistiveBellContent();
-      });
-    });
-  }
-}
-
-// AssistiveTouch-Style Draggable Bell & Alerts Popover
-function renderAssistiveBellContent() {
-  const upcomingList = document.getElementById("bellUpcomingList");
-  const uploadsList = document.getElementById("bellUploadsList");
-  const dot = document.getElementById("assistiveBellDot");
-
-  const dueEvents = getEventsData()
-    .filter((ev) => {
-      const daysLeft = getDaysUntilEvent(ev.date);
-      const lead = Number.isFinite(Number(ev.remindDaysBefore))
-        ? Number(ev.remindDaysBefore)
-        : 3;
-      return daysLeft >= 0 && daysLeft <= Math.max(lead, 5);
+  list.innerHTML = events
+    .map((ev) => {
+      const days = getDaysUntilEvent(ev.date);
+      const badge =
+        days === 0
+          ? "Today"
+          : days === 1
+          ? "Tomorrow"
+          : days > 1
+          ? `In ${days} days`
+          : "Completed / Past";
+      return `
+        <li class="event-item">
+          <div>
+            <strong>${escapeHtml(ev.title)}</strong>
+            <div class="muted-text">
+              ${escapeHtml(ev.date || "No date")}${ev.time ? ` at ${escapeHtml(ev.time)}` : ""}
+              ${ev.notes ? ` • ${escapeHtml(ev.notes)}` : ""}
+            </div>
+          </div>
+          <div class="action-row">
+            <span class="pill-tag">${escapeHtml(badge)}</span>
+            <button type="button" class="mini-btn" data-delete-event="${escapeHtml(ev.id)}">✕</button>
+          </div>
+        </li>
+      `;
     })
-    .sort((a, b) => getDaysUntilEvent(a.date) - getDaysUntilEvent(b.date));
+    .join("");
 
-  const uploads = getRecentUploads();
+  list.querySelectorAll("[data-delete-event]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.deleteEvent;
+      setEventsData(getEventsData().filter((item) => item.id !== id));
+      saveAndSyncEvents();
+      renderEventsTab();
+      renderHubEvents();
+      renderAssistiveBellContent();
+    });
+  });
+}
 
-  if (dot) {
-    dot.classList.toggle("hidden", dueEvents.length === 0 && uploads.length === 0);
+function setupEventsForm() {
+  document.getElementById("eventForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const titleEl = document.getElementById("eventTitleInput");
+    const dateEl = document.getElementById("eventDateInput");
+    const timeEl = document.getElementById("eventTimeInput");
+    const notesEl = document.getElementById("eventNotesInput");
+
+    const title = titleEl?.value.trim() || "";
+    const date = dateEl?.value || "";
+    const time = timeEl?.value || "";
+    const notes = notesEl?.value.trim() || "";
+
+    if (!title || !date) {
+      alert("Please enter an event title and date.");
+      return;
+    }
+
+    const next = getEventsData().slice();
+    next.push({
+      id: makeEventId(),
+      title,
+      date,
+      time,
+      notes,
+      notifiedToday: false
+    });
+    setEventsData(next);
+    saveAndSyncEvents();
+    renderEventsTab();
+    renderHubEvents();
+    renderAssistiveBellContent();
+    fireDueEventNotifications();
+
+    e.target.reset();
+  });
+}
+
+// AssistiveTouch Floating Bell + Recent Uploads + Event Alerts
+function renderAssistiveBellContent() {
+  const alertsContainer = document.getElementById("bellEventAlerts");
+  const uploadsContainer = document.getElementById("bellRecentUploads");
+  const badge = document.getElementById("assistiveBellBadge");
+
+  const dueEvents = getEventsData().filter((ev) => {
+    const days = getDaysUntilEvent(ev.date);
+    return days <= 1;
+  });
+
+  if (badge) {
+    if (dueEvents.length > 0) {
+      badge.textContent = String(dueEvents.length);
+      badge.hidden = false;
+    } else {
+      badge.textContent = "";
+      badge.hidden = true;
+    }
   }
 
-  if (upcomingList) {
-    upcomingList.innerHTML = dueEvents.length
-      ? dueEvents
-          .map((ev) => {
-            const d = getDaysUntilEvent(ev.date);
-            const when = d === 0 ? "Today" : `In ${d} day${d === 1 ? "" : "s"}`;
-            return `<li class="checklist-item"><span><strong>${escapeHtml(ev.title)}</strong> <small class="muted-text">(${escapeHtml(ev.date)})</small></span><span class="pill-tag">${escapeHtml(when)}</span></li>`;
-          })
-          .join("")
-      : `<li class="checklist-item"><span class="muted-text">No upcoming event alerts.</span></li>`;
+  if (alertsContainer) {
+    if (!dueEvents.length) {
+      alertsContainer.innerHTML = `<p class="muted-text">No urgent event alerts right now.</p>`;
+    } else {
+      alertsContainer.innerHTML = `
+        <ul class="bell-list">
+          ${dueEvents
+            .map((ev) => {
+              const days = getDaysUntilEvent(ev.date);
+              const when = days < 0 ? "Past due" : days === 0 ? "Today" : "Tomorrow";
+              return `<li><strong>${escapeHtml(ev.title)}</strong> <span>(${escapeHtml(when)})</span></li>`;
+            })
+            .join("")}
+        </ul>
+      `;
+    }
   }
 
-  if (uploadsList) {
-    uploadsList.innerHTML = uploads.length
-      ? uploads
-          .map(
-            (u) =>
-              `<li class="checklist-item"><span><strong>${escapeHtml(u.name)}</strong> <small class="muted-text">(${escapeHtml(u.kind)})</small></span><span class="muted-text">${escapeHtml(u.at)}</span></li>`
-          )
-          .join("")
-      : `<li class="checklist-item"><span class="muted-text">No recent uploads yet.</span></li>`;
+  if (uploadsContainer) {
+    const uploads = getRecentUploads();
+    if (!uploads.length) {
+      uploadsContainer.innerHTML = `<p class="muted-text">No recent files or decks yet.</p>`;
+    } else {
+      uploadsContainer.innerHTML = `
+        <ul class="bell-list">
+          ${uploads
+            .slice(0, 5)
+            .map(
+              (item) =>
+                `<li><strong>${escapeHtml(item.name)}</strong> <span class="muted-text">(${escapeHtml(item.kind)} • ${escapeHtml(item.at || "")})</span></li>`
+            )
+            .join("")}
+        </ul>
+      `;
+    }
   }
 }
 
-function fireDueEventNotifications(force = false) {
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-  const due = getEventsData().filter((ev) => {
-    const d = getDaysUntilEvent(ev.date);
-    const lead = Number(ev.remindDaysBefore ?? 3);
-    return d >= 0 && d <= Math.max(lead, 5);
-  });
-  if (!due.length) return;
-  const key = `mikay_notified_${todayDateKey()}`;
-  if (!force && sessionStorage.getItem(key)) return;
-  sessionStorage.setItem(key, "1");
-  const first = due[0];
-  const d = getDaysUntilEvent(first.date);
-  new Notification("MIKAY STUDY HUB Reminder", {
-    body: d === 0 ? `${first.title} is today!` : `${first.title} is in ${d} day(s) (${first.date}).`
-  });
+function fireDueEventNotifications() {
+  const todayKey = todayDateKey();
+  const events = getEventsData();
+  let changed = false;
+
+  for (const ev of events) {
+    const days = getDaysUntilEvent(ev.date);
+    if ((days === 0 || days === 1) && ev.lastNotifiedDate !== todayKey) {
+      ev.lastNotifiedDate = todayKey;
+      changed = true;
+
+      const label = days === 0 ? "Today" : "Tomorrow";
+      const msg = `Mikay Study Hub Reminder (${label}): ${ev.title}`;
+
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification(msg, { body: ev.notes || ev.date });
+        } catch {
+          // Ignore notification errors in restricted contexts
+        }
+      }
+    }
+  }
+
+  if (changed) {
+    setEventsData(events);
+    saveLocalState();
+  }
+  renderAssistiveBellContent();
 }
 
 function setupAssistiveBellDragAndClick() {
-  const bell = document.getElementById("assistiveBellBtn");
+  const btn = document.getElementById("assistiveBellBtn");
   const popover = document.getElementById("assistiveBellPopover");
-  const closeBtn = document.getElementById("bellCloseBtn");
-  const pushBtn = document.getElementById("bellEnablePushBtn");
-  if (!bell || !popover) return;
+  const closeBtn = document.getElementById("closeBellPopoverBtn");
+  const goEventsBtn = document.getElementById("bellOpenEventsBtn");
+  if (!btn) return;
 
-  const savedPos = JSON.parse(localStorage.getItem(BELL_POS_KEY) || "null");
-  if (savedPos && typeof savedPos.left === "number" && typeof savedPos.top === "number") {
-    const maxL = Math.max(8, window.innerWidth - bell.offsetWidth - 8);
-    const maxT = Math.max(8, window.innerHeight - bell.offsetHeight - 8);
-    bell.style.left = `${Math.min(maxL, Math.max(8, savedPos.left))}px`;
-    bell.style.top = `${Math.min(maxT, Math.max(8, savedPos.top))}px`;
-    bell.style.right = "auto";
-    bell.style.bottom = "auto";
+  try {
+    const savedPos = JSON.parse(localStorage.getItem(BELL_POS_KEY) || "null");
+    if (savedPos && typeof savedPos.left === "number" && typeof savedPos.top === "number") {
+      btn.style.left = `${savedPos.left}px`;
+      btn.style.top = `${savedPos.top}px`;
+      btn.style.right = "auto";
+      btn.style.bottom = "auto";
+    }
+  } catch {
+    // Ignore invalid saved position
   }
 
-  let activePointerId = null;
-  let hasDragged = false;
+  const positionPopoverNearBell = () => {
+    if (!popover) return;
+    const rect = btn.getBoundingClientRect();
+    const popWidth = Math.min(310, window.innerWidth - 24);
+    const left = Math.min(
+      Math.max(12, rect.left + rect.width / 2 - popWidth / 2),
+      window.innerWidth - popWidth - 12
+    );
+    const top =
+      rect.top > 240
+        ? Math.max(12, rect.top - 220)
+        : Math.min(window.innerHeight - 230, rect.bottom + 10);
+    popover.style.width = `${popWidth}px`;
+    popover.style.left = `${left}px`;
+    popover.style.top = `${top}px`;
+    popover.style.right = "auto";
+    popover.style.bottom = "auto";
+  };
+
+  let dragging = false;
+  let moved = false;
   let startX = 0;
   let startY = 0;
-  let startLeft = 0;
-  let startTop = 0;
+  let origLeft = 0;
+  let origTop = 0;
 
-  bell.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    activePointerId = e.pointerId;
-    hasDragged = false;
-    const rect = bell.getBoundingClientRect();
+  const onPointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+    const rect = btn.getBoundingClientRect();
+    dragging = true;
+    moved = false;
     startX = e.clientX;
     startY = e.clientY;
-    startLeft = rect.left;
-    startTop = rect.top;
-    bell.style.cursor = "grabbing";
-    bell.setPointerCapture(activePointerId);
-  });
+    origLeft = rect.left;
+    origTop = rect.top;
+    btn.setPointerCapture?.(e.pointerId);
+  };
 
-  bell.addEventListener("pointermove", (e) => {
-    if (e.pointerId !== activePointerId) return;
+  const onPointerMove = (e) => {
+    if (!dragging) return;
     const dx = e.clientX - startX;
     const dy = e.clientY - startY;
-    if (!hasDragged && Math.hypot(dx, dy) > 6) {
-      hasDragged = true;
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+      moved = true;
     }
-    if (!hasDragged) return;
+    if (!moved) return;
 
-    const maxLeft = Math.max(8, window.innerWidth - bell.offsetWidth - 8);
-    const maxTop = Math.max(8, window.innerHeight - bell.offsetHeight - 8);
-    const nextLeft = Math.min(maxLeft, Math.max(8, startLeft + dx));
-    const nextTop = Math.min(maxTop, Math.max(8, startTop + dy));
+    const maxLeft = Math.max(8, window.innerWidth - btn.offsetWidth - 8);
+    const maxTop = Math.max(8, window.innerHeight - btn.offsetHeight - 8);
+    const nextLeft = Math.min(Math.max(8, origLeft + dx), maxLeft);
+    const nextTop = Math.min(Math.max(8, origTop + dy), maxTop);
 
-    bell.style.left = `${nextLeft}px`;
-    bell.style.top = `${nextTop}px`;
-    bell.style.right = "auto";
-    bell.style.bottom = "auto";
+    btn.style.left = `${nextLeft}px`;
+    btn.style.top = `${nextTop}px`;
+    btn.style.right = "auto";
+    btn.style.bottom = "auto";
+    if (popover && !popover.hidden) {
+      positionPopoverNearBell();
+    }
+  };
+
+  const onPointerUp = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    btn.releasePointerCapture?.(e.pointerId);
+
+    if (moved) {
+      const rect = btn.getBoundingClientRect();
+      localStorage.setItem(
+        BELL_POS_KEY,
+        JSON.stringify({ left: Math.round(rect.left), top: Math.round(rect.top) })
+      );
+      return;
+    }
+
+    if (popover) {
+      const willOpen = popover.hidden;
+      renderAssistiveBellContent();
+      popover.hidden = !willOpen;
+      if (willOpen) {
+        positionPopoverNearBell();
+        if ("Notification" in window && Notification.permission === "default") {
+          Notification.requestPermission().catch(() => {});
+        }
+      }
+    }
+  };
+
+  btn.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+
+  closeBtn?.addEventListener("click", () => {
+    if (popover) popover.hidden = true;
   });
 
-  function releaseBell(e) {
-    if (e.pointerId !== activePointerId) return;
-    try {
-      bell.releasePointerCapture(activePointerId);
-    } catch (_) {}
-    const wasDrag = hasDragged;
-    activePointerId = null;
-    hasDragged = false;
-    bell.style.cursor = "grab";
+  goEventsBtn?.addEventListener("click", () => {
+    if (popover) popover.hidden = true;
+    switchView("events");
+  });
 
-    if (wasDrag) {
-      const rect = bell.getBoundingClientRect();
-      localStorage.setItem(BELL_POS_KEY, JSON.stringify({ left: rect.left, top: rect.top }));
-    } else {
-      renderAssistiveBellContent();
-      popover.classList.toggle("hidden");
-    }
-  }
-
-  bell.addEventListener("pointerup", releaseBell);
-  bell.addEventListener("pointercancel", releaseBell);
-
-  closeBtn?.addEventListener("click", () => popover.classList.add("hidden"));
-
-  pushBtn?.addEventListener("click", async () => {
-    if (!("Notification" in window)) return;
-    const perm = await Notification.requestPermission();
-    if (perm === "granted") {
-      fireDueEventNotifications(true);
+  document.addEventListener("click", (e) => {
+    if (!popover || popover.hidden) return;
+    if (!popover.contains(e.target) && !btn.contains(e.target)) {
+      popover.hidden = true;
     }
   });
 }
 
 function initEventsAndBellFeatures() {
-  const form = document.getElementById("sidebarAddEventForm");
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const titleInput = document.getElementById("sidebarEventTitle");
-    const dateInput = document.getElementById("sidebarEventDate");
-    const leadInput = document.getElementById("sidebarEventLead");
-    const title = titleInput?.value.trim() || "";
-    const date = dateInput?.value || "";
-    const remindDaysBefore = leadInput ? Number(leadInput.value) : 3;
-    if (!title || !date) return;
-
-    setEventsData(
-      getEventsData().concat({
-        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title,
-        date,
-        remindDaysBefore
-      })
-    );
-    saveAndSyncEvents();
-    if (titleInput) titleInput.value = "";
-    renderHubEvents();
-    renderAssistiveBellContent();
-    fireDueEventNotifications(true);
-  });
-
-  setupAssistiveBellDragAndClick();
+  setupEventsForm();
+  renderEventsTab();
   renderHubEvents();
+  setupAssistiveBellDragAndClick();
   renderAssistiveBellContent();
-  fireDueEventNotifications(false);
+  fireDueEventNotifications();
+  setInterval(fireDueEventNotifications, 60 * 1000);
 }
 
 function renderAll() {
@@ -1281,63 +1517,41 @@ function renderAll() {
   renderStudyTab();
   renderRleTasks();
   renderHubRlePreview();
-  updateTimerDisplay();
-  updateSyncUI();
+  renderEventsTab();
   renderHubEvents();
   renderAssistiveBellContent();
+  updateTimerDisplay();
+  updateSyncUI();
 }
 
-// Event Listeners & Init
-document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".nav-item").forEach((btn) => {
+function initApp() {
+  document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
 
-  document.getElementById("hubGoRleBtn")?.addEventListener("click", () => {
-    switchView("rle");
-  });
-
-  document.querySelectorAll("[data-jump-view]").forEach((card) => {
-    card.addEventListener("click", () => {
-      const targetView = card.dataset.jumpView;
-      const focusKey = card.dataset.focus;
-      switchView(targetView);
-
-      if (focusKey === "create") {
-        switchView("hub");
-        openCreateDeckPanel();
-      } else if (focusKey === "iv") {
-        document.getElementById("ivCalcCard")?.scrollIntoView({ behavior: "smooth" });
-      } else if (focusKey === "labs") {
-        document.getElementById("labsCheatCard")?.scrollIntoView({ behavior: "smooth" });
-      } else if (focusKey === "timer") {
-        document.getElementById("pomodoroCard")?.scrollIntoView({ behavior: "smooth" });
-      } else if (focusKey === "checklist") {
-        document.getElementById("rleChecklistCard")?.scrollIntoView({ behavior: "smooth" });
-      }
-    });
-  });
-
-  document.getElementById("heroCreateBtn")?.addEventListener("click", () => {
-    switchView("hub");
-    openCreateDeckPanel();
-  });
-
-  document.getElementById("backToCreateBtn")?.addEventListener("click", () => {
-    switchView("hub");
-    openCreateDeckPanel();
-  });
-
-  document.getElementById("menuToggleBtn")?.addEventListener("click", openSidebar);
+  document.getElementById("openSidebarBtn")?.addEventListener("click", openSidebar);
   document.getElementById("closeSidebarBtn")?.addEventListener("click", closeSidebar);
   document.getElementById("sidebarBackdrop")?.addEventListener("click", closeSidebar);
-  document.getElementById("syncNowBtn")?.addEventListener("click", flushSyncQueue);
 
-  window.addEventListener("online", () => {
-    updateSyncUI();
+  document.getElementById("heroCreateSetBtn")?.addEventListener("click", () => {
+    switchView("hub");
+    openCreateDeckPanel();
+  });
+
+  document.getElementById("heroStartReviewBtn")?.addEventListener("click", () => {
+    if (!activeDeckId && state.decks[0]) activeDeckId = state.decks[0].id;
+    cardIndex = 0;
+    isCardFlipped = false;
+    switchView("decks");
+  });
+
+  document.getElementById("openDecksFromPomodoroBtn")?.addEventListener("click", () => {
+    switchView("decks");
+  });
+
+  document.getElementById("syncNowBtn")?.addEventListener("click", () => {
     flushSyncQueue();
   });
-  window.addEventListener("offline", updateSyncUI);
 
   setupDeckCreation();
   setupIvCalculator();
@@ -1346,11 +1560,16 @@ document.addEventListener("DOMContentLoaded", () => {
   setupAdmin();
   initEventsAndBellFeatures();
   renderAll();
-  hydrateFromServer();
 
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    });
-  }
-});
+  window.addEventListener("online", () => {
+    updateSyncUI();
+    flushSyncQueue();
+  });
+  window.addEventListener("offline", () => {
+    updateSyncUI();
+  });
+
+  hydrateFromServer();
+}
+
+document.addEventListener("DOMContentLoaded", initApp);
