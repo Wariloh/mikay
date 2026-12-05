@@ -141,6 +141,39 @@ function mergeNotesPreservingLocal(remoteNotes, localNotes) {
   return [...localOnly, ...normalizedRemote];
 }
 
+function mergeDecksPreservingLocal(remoteDecks, localDecks, queue) {
+  const remoteList = Array.isArray(remoteDecks) ? remoteDecks : [];
+  const localList = Array.isArray(localDecks) ? localDecks : [];
+
+  const pendingDeckIds = new Set(
+    (Array.isArray(queue) ? queue : [])
+      .map((item) => item?.payload?.deck?.id || item?.payload?.deckId)
+      .filter(Boolean)
+  );
+  const hasDeckSyncEvent = (Array.isArray(queue) ? queue : []).some((item) =>
+    ["DECK_CREATED", "DECK_DELETED", "CARD_DELETED", "CARD_REVIEW"].includes(item?.type)
+  );
+
+  const localById = new Map(localList.map((d) => [String(d.id), d]));
+  const remoteById = new Map(remoteList.map((d) => [String(d.id), d]));
+
+  const merged = remoteList.map((rDeck) => {
+    const localMatch = localById.get(String(rDeck.id));
+    if (localMatch && (pendingDeckIds.has(String(rDeck.id)) || hasDeckSyncEvent)) {
+      return localMatch;
+    }
+    return rDeck;
+  });
+
+  for (const lDeck of localList) {
+    if (lDeck?.id && !remoteById.has(String(lDeck.id))) {
+      merged.unshift(lDeck);
+    }
+  }
+
+  return merged;
+}
+
 function parseInlineChecklistLines(content) {
   const lines = String(content || "").split("\n");
   const items = [];
@@ -426,7 +459,7 @@ async function hydrateFromServer() {
     if (typeof remote.examDate === "string") state.examDate = remote.examDate;
 
     if (Array.isArray(remote.decks) && remote.decks.length > 0) {
-      state.decks = remote.decks;
+      state.decks = mergeDecksPreservingLocal(remote.decks, state.decks, syncQueue);
       if (!activeDeckId || !state.decks.some((d) => d.id === activeDeckId)) {
         activeDeckId = state.decks[0]?.id || null;
       }
@@ -2388,6 +2421,12 @@ function initApp() {
   });
   window.addEventListener("offline", () => {
     updateSyncUI();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && navigator.onLine) {
+      updateSyncUI();
+      flushSyncQueue();
+    }
   });
 
   hydrateFromServer();
