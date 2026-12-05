@@ -2422,10 +2422,13 @@ function initApp() {
   window.addEventListener("offline", () => {
     updateSyncUI();
   });
-  document.addEventListener("visibilitychange", () => {
+document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState === "visible" && navigator.onLine) {
       updateSyncUI();
-      flushSyncQueue();
+      await flushSyncQueue();
+      if (!editingNoteId) {
+        await hydrateFromServer();
+      }
     }
   });
 
